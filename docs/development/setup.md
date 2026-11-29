@@ -1,0 +1,154 @@
+# Development Environment Setup
+
+This document outlines the step-by-step instructions for establishing a local development environment for engineering, building, and testing **Flowforge**.
+
+---
+
+## 1. Prerequisites & System Requirements
+
+Flowforge is developed and verified on Linux (Ubuntu 22.04+, Debian 12+, Arch Linux) and macOS (Darwin ARM64 / Apple Silicon). Windows is supported via WSL2 (Windows Subsystem for Linux).
+
+Required toolchains:
+* **Go:** version `1.23` or newer
+* **Python:** version `3.12` or newer
+* **Protocol Buffers:** `protoc` version `25.0+`
+* **Git:** version `2.40+`
+
+---
+
+## 2. Go Toolchain Setup
+
+### 2.1 Install Go
+Follow the official instructions at [golang.org/dl](https://golang.org/dl/) or use your system package manager:
+
+```bash
+# Verify Go version
+go version
+# Expected: go version go1.23.x linux/amd64 (or darwin/arm64)
+```
+
+### 2.2 Install Go Linters and Protoc Plugins
+Install `golangci-lint` and the Go Protobuf code generation plugins:
+
+```bash
+# Install golangci-lint
+curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $(go env GOPATH)/bin v1.60.3
+
+# Install Go protobuf plugins
+go install google.golang.org/protobuf/cmd/protoc-gen-go@latest
+go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@latest
+
+# Ensure GOPATH/bin is in your PATH
+export PATH=$PATH:$(go env GOPATH)/bin
+```
+
+---
+
+## 3. Python SDK Environment Setup
+
+Flowforge recommends managing the Python environment using `venv` or `uv`.
+
+### 3.1 Create Virtual Environment
+```bash
+# Navigate to repository root
+cd Flowforge
+
+# Create a virtual environment
+python3 -m venv .venv
+source .venv/bin/activate
+
+# Upgrade pip and packaging tools
+pip install --upgrade pip setuptools wheel
+```
+
+### 3.2 Install SDK and Development Dependencies
+Install the `flowforge` Python SDK in editable mode along with testing, linting, and formatting tools:
+
+```bash
+# Install in editable mode with development extras
+pip install -e "./sdk/python[dev]"
+
+# Install linting and formatting toolchains
+pip install ruff mypy grpcio-tools pytest pytest-asyncio pytest-cov
+```
+
+---
+
+## 4. Protocol Buffers Compiler Setup
+
+Flowforge uses gRPC for high-speed, multiplexed communication between the Go Coordinator and distributed Python Workers.
+
+### 4.1 Install `protoc`
+* **Ubuntu / Debian:**
+  ```bash
+  sudo apt-get update && sudo apt-get install -y protobuf-compiler
+  ```
+* **macOS (Homebrew):**
+  ```bash
+  brew install protobuf
+  ```
+* **Verify Installation:**
+  ```bash
+  protoc --version
+  # Expected: libprotoc 25.x or newer
+  ```
+
+### 4.2 Rebuilding Protobuf Stubs
+To regenerate Go and Python gRPC stubs from `engine/api/proto/execution.proto`:
+
+```bash
+# Generate Go code
+protoc --go_out=. --go_opt=paths=source_relative \
+       --go-grpc_out=. --go-grpc_opt=paths=source_relative \
+       engine/api/proto/execution.proto
+
+# Generate Python code
+python3 -m grpc_tools.protoc -I engine/api/proto \
+       --python_out=sdk/python/flowforge/proto \
+       --grpc_python_out=sdk/python/flowforge/proto \
+       engine/api/proto/execution.proto
+```
+
+---
+
+## 5. Local Database Setup
+
+Flowforge supports two persistence backends:
+
+1. **SQLite (Default for Local Development):**
+   * Built-in and zero-configuration. The database file is created automatically at `./flowforge_dev.db`.
+2. **PostgreSQL (Optional for Cluster Emulation):**
+   * You can spin up a local PostgreSQL 16 container via Docker:
+     ```bash
+     docker run --name flowforge-postgres \
+       -e POSTGRES_DB=flowforge \
+       -e POSTGRES_USER=flowforge \
+       -e POSTGRES_PASSWORD=flowforge_secret \
+       -p 5432:5432 -d postgres:16-alpine
+     ```
+   * Set the connection string environment variable:
+     ```bash
+     export FLOWFORGE_DATABASE_URL="postgres://flowforge:flowforge_secret@localhost:5432/flowforge?sslmode=disable"
+     ```
+
+---
+
+## 6. Verifying Environment Health
+
+Run the following commands to confirm that your local environment is fully configured:
+
+```bash
+# 1. Check Go formatting and linting
+gofmt -s -l .
+golangci-lint run
+
+# 2. Check Python formatting and types
+ruff check sdk/python/
+mypy --strict sdk/python/flowforge/
+
+# 3. Execute Go tests with race detection
+go test -v -race ./...
+
+# 4. Execute Python tests
+pytest sdk/python/tests/
+```
