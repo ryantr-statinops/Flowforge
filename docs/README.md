@@ -25,16 +25,26 @@ docs/
 │   ├── 05-caching-and-lineage.md  # Merkle DAG hashing, zero-compute caching, and audit
 │   └── 06-decisions-and-tradeoffs.md # Architecture Decision Records (ADRs)
 │
-└── plan/                          # Implementation Roadmap & Engineering Phases
-    ├── README.md                  # Planning governance and execution methodology
-    ├── roadmap.md                 # 5-Phase overall roadmap and timeline
-    └── phases/                    # Detailed phase worklogs and Definition of Done
-        ├── README.md              # Phase execution standards and test matrices
-        ├── 01-graph-core-dsa.md   # Phase 01: Go Graph package and 100K benchmarks
-        ├── 02-python-sdk-api.md   # Phase 02: Python decorators and Ingestion API
-        ├── 03-distributed-workers.md # Phase 03: gRPC leasing and worker daemon
-        ├── 04-caching-persistence.md # Phase 04: Merkle cache and database persistence
-        └── 05-quant-flagship-demo.md # Phase 05: Quant research pipeline demo
+├── plan/                          # Implementation Roadmap & Engineering Phases
+│   ├── README.md                  # Planning governance and execution methodology
+│   ├── roadmap.md                 # 5-Phase overall roadmap and timeline
+│   └── phases/                    # Detailed phase worklogs and Definition of Done
+│       ├── README.md              # Phase execution standards and test matrices
+│       ├── 01-graph-core-dsa.md   # Phase 01: Go Graph package and 100K benchmarks
+│       ├── 02-python-sdk-api.md   # Phase 02: Python decorators and Ingestion API
+│       ├── 03-distributed-workers.md # Phase 03: gRPC leasing and worker daemon
+│       ├── 04-caching-persistence.md # Phase 04: Merkle cache and database persistence
+│       └── 05-quant-flagship-demo.md # Phase 05: Quant research pipeline demo
+│
+└── development/                   # Internal Engineering & Contributor Portal
+    ├── index.md                   # Developer portal overview & quickstart
+    ├── setup.md                   # Toolchain setup (Go 1.23+, Python 3.12+, protoc)
+    ├── testing.md                 # Testing hierarchy, benchmarks, and coverage
+    ├── code-style.md              # Go/Python conventions, linting, and commits
+    ├── architecture.md            # Codebase package map, call flows, and locks
+    ├── release.md                 # Semantic versioning, packaging, and releases
+    ├── debugging.md               # Logging, pprof profiling, Delve, and replay
+    └── docs-writing.md            # Documentation standards and Draw.io guidelines
 ```
 
 ---
@@ -55,10 +65,11 @@ Learn how workflows are authored, executed, and deterministically reproduced:
 3. [05 - Caching & Lineage](specs/05-caching-and-lineage.md): How code, parameter, and artifact hashing prevent redundant computations.
 
 ### Path C: For Contributors & Developers
-Build, test, and implement core engine milestones:
-1. [Plan Overview](plan/README.md): Engineering principles, code conventions, and testing standards.
-2. [Roadmap](plan/roadmap.md): Milestone progress and release targets.
-3. [Phase 01: Graph Core](plan/phases/01-graph-core-dsa.md): The starting milestone for building the pure DSA Go graph library.
+Build, test, debug, and implement core engine milestones:
+1. [Developer Portal](development/index.md): Local environment setup, test suites, and conventions.
+2. [Plan Overview](plan/README.md): Engineering principles, code conventions, and testing standards.
+3. [Roadmap](plan/roadmap.md): Milestone progress and release targets.
+4. [Phase 01: Graph Core](plan/phases/01-graph-core-dsa.md): The starting milestone for building the pure DSA Go graph library.
 
 ---
 
@@ -72,3 +83,4 @@ Build, test, and implement core engine milestones:
 | **Smart Caching & Merkle DAG** | [specs/05-caching-and-lineage.md](specs/05-caching-and-lineage.md) | [Phase 04: Caching & Persistence](plan/phases/04-caching-persistence.md) |
 | **State Persistence & DB** | [specs/04-data-model-and-schema.md](specs/04-data-model-and-schema.md) | [Phase 04: Caching & Persistence](plan/phases/04-caching-persistence.md) |
 | **Benchmark & Validation** | [specs/01-project-overview.md](specs/01-project-overview.md) | [Phase 05: Quant Flagship Demo](plan/phases/05-quant-flagship-demo.md) |
+| **Developer & Contributor Guide** | [development/index.md](development/index.md), [development/setup.md](development/setup.md) | [development/testing.md](development/testing.md) |
