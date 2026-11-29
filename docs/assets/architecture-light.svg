@@ -1,0 +1,153 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 760" width="100%" height="100%" style="background-color: #ffffff; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;">
+  <defs>
+    <marker id="arrow-gray-light" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#57606a"/>
+    </marker>
+    <marker id="arrow-blue-light" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0969da"/>
+    </marker>
+    <marker id="arrow-purple-light" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8250df"/>
+    </marker>
+    <marker id="arrow-amber-light" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#9a6700"/>
+    </marker>
+    <filter id="card-shadow-light" x="-2%" y="-2%" width="104%" height="104%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-opacity="0.06" flood-color="#1f2328"/>
+    </filter>
+  </defs>
+
+  <!-- ==================== 1. CLIENT TIER ==================== -->
+  <g transform="translate(260, 25)">
+    <rect width="440" height="95" rx="10" fill="#f0f7ff" stroke="#0969da" stroke-width="1.5" filter="url(#card-shadow-light)"/>
+    <text x="220" y="30" fill="#0969da" font-size="16" font-weight="700" text-anchor="middle">Client Tier: Python SDK</text>
+    <text x="220" y="54" fill="#1f2328" font-size="13" font-weight="500" text-anchor="middle">@workflow / @task Decorators  |  AST Code Normalizer</text>
+    <rect x="90" y="65" width="260" height="20" rx="5" fill="#eaeef2"/>
+    <text x="220" y="79" fill="#656d76" font-size="11" font-family="monospace" text-anchor="middle">Compile to Canonical JSON DAG Spec</text>
+  </g>
+
+  <!-- Arrow: Client -> Coordinator -->
+  <path d="M 480 120 L 480 178" stroke="#0969da" stroke-width="2" stroke-dasharray="4,4" marker-end="url(#arrow-blue-light)"/>
+  <rect x="350" y="135" width="260" height="22" rx="4" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+  <text x="480" y="150" fill="#0969da" font-size="11" font-weight="600" text-anchor="middle">Submit DAG JSON Spec (REST API)</text>
+
+  <!-- ==================== 2. CONTROL PLANE (GO COORDINATOR) ==================== -->
+  <g transform="translate(50, 185)">
+    <!-- Big Outer Container -->
+    <rect width="860" height="255" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1.5" filter="url(#card-shadow-light)"/>
+    
+    <!-- Coordinator Header -->
+    <text x="30" y="32" fill="#1f2328" font-size="16" font-weight="700">Go Coordinator</text>
+    <rect x="155" y="18" width="205" height="20" rx="4" fill="#eaeef2"/>
+    <text x="257" y="32" fill="#1a7f37" font-size="11" font-weight="600" text-anchor="middle">Single-Binary Control Plane</text>
+    <text x="830" y="32" fill="#656d76" font-size="12" text-anchor="end">Footprint: &lt; 50 MB RAM  |  Dispatch: &lt; 10ms</text>
+    <line x1="20" y1="46" x2="840" y2="46" stroke="#d0d7de" stroke-width="1"/>
+
+    <!-- Submodule 1: Graph Engine -->
+    <g transform="translate(25, 60)">
+      <rect width="245" height="175" rx="8" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+      <rect x="1" y="1" width="243" height="32" rx="7" fill="#eaeef2"/>
+      <text x="15" y="22" fill="#1f2328" font-size="13" font-weight="700">Graph Engine (Pure DSA)</text>
+      
+      <circle cx="22" cy="55" r="3" fill="#0969da"/>
+      <text x="35" y="59" fill="#1f2328" font-size="12" font-weight="600">Adjacency List O(V+E)</text>
+      <text x="35" y="75" fill="#656d76" font-size="11">Pre-allocated dual lists</text>
+
+      <circle cx="22" cy="95" r="3" fill="#0969da"/>
+      <text x="35" y="99" fill="#1f2328" font-size="12" font-weight="600">Kahn's Topological Sort</text>
+      <text x="35" y="115" fill="#656d76" font-size="11">Linear ordering verification</text>
+
+      <circle cx="22" cy="135" r="3" fill="#0969da"/>
+      <text x="35" y="139" fill="#1f2328" font-size="12" font-weight="600">3-Color DFS Cycle Trace</text>
+      <text x="35" y="155" fill="#656d76" font-size="11">Diagnostic cycle feedback</text>
+    </g>
+
+    <!-- Submodule Arrow 1 -> 2 -->
+    <path d="M 270 145 L 308 145" stroke="#57606a" stroke-width="1.5" marker-end="url(#arrow-gray-light)"/>
+
+    <!-- Submodule 2: Reactive Scheduler -->
+    <g transform="translate(310, 60)">
+      <rect width="270" height="175" rx="8" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+      <rect x="1" y="1" width="268" height="32" rx="7" fill="#eaeef2"/>
+      <text x="15" y="22" fill="#1a7f37" font-size="13" font-weight="700">Reactive Scheduler</text>
+      
+      <circle cx="22" cy="55" r="3" fill="#1a7f37"/>
+      <text x="35" y="59" fill="#1f2328" font-size="12" font-weight="600">O(1) Indegree Decrement</text>
+      <text x="35" y="75" fill="#656d76" font-size="11">Zero-polling reactive dispatch</text>
+
+      <circle cx="22" cy="95" r="3" fill="#1a7f37"/>
+      <text x="35" y="99" fill="#1f2328" font-size="12" font-weight="600">Critical Path Analysis</text>
+      <text x="35" y="115" fill="#656d76" font-size="11">Dynamic longest-path weighting</text>
+
+      <circle cx="22" cy="135" r="3" fill="#1a7f37"/>
+      <text x="35" y="139" fill="#1f2328" font-size="12" font-weight="600">Ready Task Priority Heap</text>
+      <text x="35" y="155" fill="#656d76" font-size="11">Max-Heap worker matching</text>
+    </g>
+
+    <!-- Submodule Arrow 2 -> 3 -->
+    <path d="M 580 145 L 608 145" stroke="#57606a" stroke-width="1.5" marker-end="url(#arrow-gray-light)"/>
+
+    <!-- Submodule 3: Persistence & Lease -->
+    <g transform="translate(610, 60)">
+      <rect width="225" height="175" rx="8" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+      <rect x="1" y="1" width="223" height="32" rx="7" fill="#eaeef2"/>
+      <text x="15" y="22" fill="#8250df" font-size="13" font-weight="700">State &amp; Lease Engine</text>
+      
+      <circle cx="22" cy="55" r="3" fill="#8250df"/>
+      <text x="35" y="59" fill="#1f2328" font-size="12" font-weight="600">PostgreSQL / SQLite</text>
+      <text x="35" y="75" fill="#656d76" font-size="11">Durable workflow state</text>
+
+      <circle cx="22" cy="95" r="3" fill="#8250df"/>
+      <text x="35" y="99" fill="#1f2328" font-size="12" font-weight="600">Lease TTL Manager</text>
+      <text x="35" y="115" fill="#656d76" font-size="11">15s auto-expire failover</text>
+
+      <circle cx="22" cy="135" r="3" fill="#8250df"/>
+      <text x="35" y="139" fill="#1f2328" font-size="12" font-weight="600">Heartbeat Monitor</text>
+      <text x="35" y="155" fill="#656d76" font-size="11">5s worker health probe</text>
+    </g>
+  </g>
+
+  <!-- Arrow: Coordinator -> Workers -->
+  <path d="M 350 440 L 260 500" stroke="#8250df" stroke-width="2" marker-end="url(#arrow-purple-light)"/>
+  <path d="M 610 440 L 700 500" stroke="#8250df" stroke-width="2" marker-end="url(#arrow-purple-light)"/>
+  
+  <rect x="260" y="452" width="440" height="24" rx="5" fill="#ffffff" stroke="#8250df" stroke-width="1"/>
+  <text x="480" y="468" fill="#8250df" font-size="11" font-weight="600" text-anchor="middle">Bidirectional gRPC Stream (Task Lease / Heartbeats / Status)</text>
+
+  <!-- ==================== 3. DISTRIBUTED WORKERS ==================== -->
+  <g transform="translate(50, 505)">
+    <!-- Worker 1 -->
+    <g transform="translate(30, 0)">
+      <rect width="390" height="110" rx="10" fill="#fbf8ff" stroke="#8250df" stroke-width="1.5" filter="url(#card-shadow-light)"/>
+      <text x="20" y="28" fill="#8250df" font-size="15" font-weight="700">Worker Node 01 (Python Runtime)</text>
+      <rect x="20" y="42" width="170" height="24" rx="4" fill="#eaeef2"/>
+      <text x="105" y="58" fill="#1f2328" font-size="11" text-anchor="middle">Subprocess Task Sandbox</text>
+      <rect x="200" y="42" width="170" height="24" rx="4" fill="#eaeef2"/>
+      <text x="285" y="58" fill="#1f2328" font-size="11" text-anchor="middle">Local NVMe Cache</text>
+      <text x="20" y="92" fill="#656d76" font-size="11">Reports: Execution ACK, Artifact Hashes, Resource Metrics</text>
+    </g>
+
+    <!-- Worker 2 -->
+    <g transform="translate(440, 0)">
+      <rect width="390" height="110" rx="10" fill="#fbf8ff" stroke="#8250df" stroke-width="1.5" filter="url(#card-shadow-light)"/>
+      <text x="20" y="28" fill="#8250df" font-size="15" font-weight="700">Worker Node 02 (Python Runtime)</text>
+      <rect x="20" y="42" width="170" height="24" rx="4" fill="#eaeef2"/>
+      <text x="105" y="58" fill="#1f2328" font-size="11" text-anchor="middle">Subprocess Task Sandbox</text>
+      <rect x="200" y="42" width="170" height="24" rx="4" fill="#eaeef2"/>
+      <text x="285" y="58" fill="#1f2328" font-size="11" text-anchor="middle">Local NVMe Cache</text>
+      <text x="20" y="92" fill="#656d76" font-size="11">Reports: Execution ACK, Artifact Hashes, Resource Metrics</text>
+    </g>
+  </g>
+
+  <!-- Arrow: Workers -> Storage -->
+  <path d="M 255 615 L 340 650" stroke="#9a6700" stroke-width="1.5" stroke-dasharray="3,3" marker-end="url(#arrow-amber-light)"/>
+  <path d="M 705 615 L 620 650" stroke="#9a6700" stroke-width="1.5" stroke-dasharray="3,3" marker-end="url(#arrow-amber-light)"/>
+
+  <!-- ==================== 4. SHARED STORAGE ==================== -->
+  <g transform="translate(250, 655)">
+    <rect width="460" height="80" rx="10" fill="#fffdf7" stroke="#bf8700" stroke-width="1.5" filter="url(#card-shadow-light)"/>
+    <text x="230" y="28" fill="#9a6700" font-size="15" font-weight="700" text-anchor="middle">Shared Artifact Store (S3 / MinIO / Local FS)</text>
+    <text x="230" y="50" fill="#1f2328" font-size="12" font-weight="500" text-anchor="middle">Content-Addressed Merkle Storage  |  Full Provenance &amp; Lineage</text>
+    <text x="230" y="68" fill="#656d76" font-size="11" text-anchor="middle">Deterministic Caching: SHA256(CodeAST + Params + Input Hashes)</text>
+  </g>
+</svg>

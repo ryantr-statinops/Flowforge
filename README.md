@@ -33,48 +33,17 @@ Modern data engineering and quantitative research workflows suffer from two fund
 
 ## High-Level Architecture
 
-```
-                  +--------------------------------+
-                  |           Python SDK           |
-                  |  @workflow / @task Decorators  |
-                  +---------------+----------------+
-                                  |
-                                  | Submit DAG JSON Spec
-                                  v
-+-------------------------------------------------------------------+
-|                        Go Coordinator                             |
-|                                                                   |
-|  +---------------------+   +-----------------------------------+  |
-|  |   Graph Engine      |   |   Reactive Scheduler              |  |
-|  | - Kahn's Topo Sort  |-->| - O(1) Indegree Decrement         |  |
-|  | - DFS Cycle Detect  |   | - Priority Max-Heap (Critical Path|  |
-|  | - Merkle Hasher     |   +-----------------+-----------------+  |
-|  +---------------------+                     |                    |
-|                                              v                    |
-|  +-------------------------------------------+-----------------+  |
-|  |      Persistent State & Lease Engine (PostgreSQL/SQLite)     |  |
-|  +-------------------------------------------------------------+  |
-+---------------------------------+---------------------------------+
-                                  |
-                                  | gRPC Stream (Lease / Heartbeat)
-            +---------------------+---------------------+
-            |                                           |
-            v                                           v
-   +------------------+                        +------------------+
-   |  Worker Node 01  |                        |  Worker Node 02  |
-   | (Python Runtime) |                        | (Python Runtime) |
-   | - Task Sandbox   |                        | - Task Sandbox   |
-   | - Local Cache    |                        | - Local Cache    |
-   +------------------+                        +------------------+
-            |                                           |
-            +---------------------+---------------------+
-                                  |
-                                  v
-                  +--------------------------------+
-                  |  Shared Artifact Store (S3/FS) |
-                  |   Content-Addressed Storage    |
-                  +--------------------------------+
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/architecture-light.svg">
+    <img alt="Flowforge High-Level Architecture" src="docs/assets/architecture-dark.svg" width="100%">
+  </picture>
+</p>
+
+<p align="center">
+  <em>High-level architecture diagram. Editable via draw.io in <a href="docs/assets/architecture.drawio">docs/assets/architecture.drawio</a>.</em>
+</p>
 
 ---
 

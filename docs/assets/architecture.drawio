@@ -1,0 +1,90 @@
+<mxfile host="app.diagrams.net" agent="Flowforge" version="24.0.0">
+  <diagram id="flowforge-architecture" name="Flowforge High-Level Architecture">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="850" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        
+        <!-- 1. Client Tier -->
+        <mxCell id="client_tier" value="Client Tier: Python SDK&#xa;@workflow / @task Decorators | AST Code Normalizer&#xa;Compile to Canonical JSON DAG Spec" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;fontSize=13;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="360" y="40" width="380" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- 2. Go Coordinator Container -->
+        <mxCell id="coordinator_box" value="Go Coordinator (Single-Binary Control Plane | &lt; 50MB RAM | &lt; 10ms Dispatch)" style="swimlane;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;fontStyle=1;fontSize=14;startSize=30;" vertex="1" parent="1">
+          <mxGeometry x="130" y="180" width="840" height="240" as="geometry" />
+        </mxCell>
+
+        <!-- Submodule: Graph Engine -->
+        <mxCell id="graph_engine" value="&lt;b&gt;Graph Engine (Pure DSA)&lt;/b&gt;&#xa;• Adjacency List O(V+E)&#xa;• Kahn&#39;s Topological Sort&#xa;• 3-Color DFS Cycle Trace&#xa;• Merkle DAG Hasher" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;align=left;spacingLeft=10;verticalAlign=middle;" vertex="1" parent="coordinator_box">
+          <mxGeometry x="30" y="50" width="230" height="160" as="geometry" />
+        </mxCell>
+
+        <!-- Submodule: Reactive Scheduler -->
+        <mxCell id="reactive_scheduler" value="&lt;b&gt;Reactive Scheduler&lt;/b&gt;&#xa;• O(1) Indegree Decrement&#xa;• Critical Path Analysis&#xa;• Ready Task Priority Max-Heap&#xa;• Zero-Polling Reactive Dispatch" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;align=left;spacingLeft=10;verticalAlign=middle;" vertex="1" parent="coordinator_box">
+          <mxGeometry x="300" y="50" width="250" height="160" as="geometry" />
+        </mxCell>
+
+        <!-- Submodule: State Engine -->
+        <mxCell id="state_engine" value="&lt;b&gt;State &amp;amp; Lease Engine&lt;/b&gt;&#xa;• PostgreSQL / SQLite State&#xa;• Lease TTL (15s Auto-Expire)&#xa;• Heartbeat Monitor (5s Probe)&#xa;• Failover &amp;amp; Crash Recovery" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;align=left;spacingLeft=10;verticalAlign=middle;" vertex="1" parent="coordinator_box">
+          <mxGeometry x="590" y="50" width="220" height="160" as="geometry" />
+        </mxCell>
+
+        <!-- Coordinator Internal Connectors -->
+        <mxCell id="edge_graph_sched" value="Validated DAG" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontSize=11;" edge="1" parent="coordinator_box" source="graph_engine" target="reactive_scheduler">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_sched_state" value="State Sync" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontSize=11;" edge="1" parent="coordinator_box" source="reactive_scheduler" target="state_engine">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- 3. Distributed Workers -->
+        <mxCell id="worker1" value="&lt;b&gt;Worker Node 01 (Python Runtime)&lt;/b&gt;&#xa;[Subprocess Sandbox] [Local NVMe Cache]&#xa;ACKs, Artifact Hashes, Resource Metrics" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="180" y="490" width="340" height="90" as="geometry" />
+        </mxCell>
+
+        <mxCell id="worker2" value="&lt;b&gt;Worker Node 02 (Python Runtime)&lt;/b&gt;&#xa;[Subprocess Sandbox] [Local NVMe Cache]&#xa;ACKs, Artifact Hashes, Resource Metrics" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="580" y="490" width="340" height="90" as="geometry" />
+        </mxCell>
+
+        <!-- 4. Shared Storage -->
+        <mxCell id="storage" value="&lt;b&gt;Shared Artifact Store (S3 / MinIO / Local FS)&lt;/b&gt;&#xa;Content-Addressed Merkle Storage | Full Provenance &amp;amp; Lineage&#xa;Deterministic Cache: SHA256(CodeAST + Params + Input Hashes)" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="350" y="640" width="400" height="90" as="geometry" />
+        </mxCell>
+
+        <!-- Connecting Edges -->
+        <!-- Client -> Coordinator -->
+        <mxCell id="edge_client_coord" value="Submit DAG JSON Spec (REST API)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=0.5;entryY=0;entryDx=0;entryDy=0;strokeWidth=2;dashed=1;fontSize=11;fontStyle=1;strokeColor=#6c8ebf;" edge="1" parent="1" source="client_tier" target="coordinator_box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Coordinator -> Workers -->
+        <mxCell id="edge_coord_w1" value="gRPC Stream (Lease / Heartbeat)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=0.5;entryY=0;entryDx=0;entryDy=0;strokeWidth=2;fontSize=11;strokeColor=#9673a6;" edge="1" parent="1" source="coordinator_box" target="worker1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="350" y="460" />
+              <mxPoint x="350" y="460" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_coord_w2" value="gRPC Stream (Lease / Heartbeat)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=0.5;entryY=0;entryDx=0;entryDy=0;strokeWidth=2;fontSize=11;strokeColor=#9673a6;" edge="1" parent="1" source="coordinator_box" target="worker2">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="750" y="460" />
+              <mxPoint x="750" y="460" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Workers -> Storage -->
+        <mxCell id="edge_w1_store" value="Read / Write Artifacts" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=0.25;entryY=0;entryDx=0;entryDy=0;dashed=1;strokeColor=#d6b656;fontSize=11;" edge="1" parent="1" source="worker1" target="storage">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_w2_store" value="Read / Write Artifacts" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=0.75;entryY=0;entryDx=0;entryDy=0;dashed=1;strokeColor=#d6b656;fontSize=11;" edge="1" parent="1" source="worker2" target="storage">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
