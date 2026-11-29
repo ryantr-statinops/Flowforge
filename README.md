@@ -109,13 +109,19 @@ if __name__ == "__main__":
 
 ## Documentation Index
 
-For exhaustive technical specifications, design decisions, and architectural contracts, see the `docs/` directory:
+Explore the comprehensive technical specifications and implementation roadmaps in the [Documentation Hub](docs/README.md):
 
-1. [**01 - Project Overview & Scope**](docs/01-project-overview.md): Core problem, positioning, target workloads, and boundary definitions.
-2. [**02 - System Architecture & Protocols**](docs/02-architecture-and-specs.md): Three-tier component contracts, lifecycle state machines, and gRPC definitions.
-3. [**03 - DSA Design & Core Algorithms**](docs/03-dsa-design-and-algorithms.md): Pure DSA specifications (Adjacency lists, Kahn's algorithm, DFS cycle detection, and Critical Path analysis).
-4. [**04 - Smart Caching & Lineage Model**](docs/04-smart-caching-and-lineage.md): Merkle DAG hashing, content-addressed artifact store, and provenance tracking.
-5. [**05 - Roadmap & Engineering Milestones**](docs/05-roadmap-and-milestones.md): Five-phase implementation roadmap with detailed Definition of Done (DoD).
+* **System Specifications ([docs/specs](docs/specs/README.md)):**
+  1. [**01 - Project Overview & Scope**](docs/specs/01-project-overview.md): Core problem, positioning, target workloads, and boundary definitions.
+  2. [**02 - System Architecture & Protocols**](docs/specs/02-system-architecture.md): Three-tier component contracts, lifecycle state machines, and gRPC definitions.
+  3. [**03 - DSA Design & Core Algorithms**](docs/specs/03-dsa-and-scheduling.md): Pure DSA specifications (Adjacency lists, Kahn's algorithm, DFS cycle detection, and Critical Path analysis).
+  4. [**04 - Data Model & Schemas**](docs/specs/04-data-model-and-schema.md): Relational state tables, state machine transitions, and canonical DAG JSON schema.
+  5. [**05 - Smart Caching & Lineage Model**](docs/specs/05-caching-and-lineage.md): Merkle DAG hashing vector, zero-compute cache evaluation, and artifact provenance.
+  6. [**06 - Architecture Decision Records (ADRs)**](docs/specs/06-decisions-and-tradeoffs.md): Foundational technical trade-offs and rationale.
+
+* **Engineering Plans & Milestones ([docs/plan](docs/plan/README.md)):**
+  * [**Engineering Roadmap**](docs/plan/roadmap.md): High-level 5-phase timeline and release targets.
+  * [**Phase Execution Worklogs**](docs/plan/phases/README.md): Detailed task breakdowns, test matrices, and Definition of Done for each sprint.
 
 ---
 
