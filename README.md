@@ -14,7 +14,7 @@
 
 ---
 
-## ⚡ Why Flowforge?
+## Why Flowforge?
 
 Modern data engineering and quantitative research workflows suffer from two fundamental bottlenecks in existing orchestrators like Apache Airflow and Dagster:
 
@@ -31,7 +31,7 @@ Modern data engineering and quantitative research workflows suffer from two fund
 
 ---
 
-## 🏛️ High-Level Architecture
+## High-Level Architecture
 
 ```
                   +--------------------------------+
@@ -78,7 +78,7 @@ Modern data engineering and quantitative research workflows suffer from two fund
 
 ---
 
-## 📊 Comparison Matrix
+## Comparison Matrix
 
 | Feature / Metric | Apache Airflow | Dagster | Temporal | **Flowforge** |
 |---|---|---|---|---|
@@ -86,13 +86,13 @@ Modern data engineering and quantitative research workflows suffer from two fund
 | **Scheduling Latency** | 2s – 10s (poll-driven) | 500ms – 2s | < 50ms | **< 10ms (event-driven gRPC)** |
 | **Control Plane Memory** | > 2 GB – 4 GB | > 1 GB – 2 GB | ~200 MB | **< 50 MB (single binary)** |
 | **Infrastructure Deps** | DB + Redis + Celery + Web | DB + Web + Daemons | DB + Elastic/Cassandra | **Single Binary + Embedded/Postgres** |
-| **Content-Addressed Cache**| ❌ No | ⚠️ Partial (Asset keys)| ❌ No | **✅ Built-in Merkle Hash Cache** |
-| **Critical-Path Priority** | ❌ Static priority only | ❌ Asset-based | ❌ No | **✅ Dynamic DSA Critical Path** |
-| **Local Unit Testability** | ❌ Complex (Docker required) | ⚠️ Moderate | ⚠️ Complex | **✅ In-process pytest runner** |
+| **Content-Addressed Cache**| No | Partial (Asset keys) | No | **Built-in Merkle Hash Cache** |
+| **Critical-Path Priority** | Static priority only | Asset-based | No | **Dynamic DSA Critical Path** |
+| **Local Unit Testability** | Complex (Docker required) | Moderate | Complex | **In-process pytest runner** |
 
 ---
 
-## 🚀 Quickstart Teaser
+## Quickstart Teaser
 
 ```python
 from flowforge import task, workflow
@@ -126,7 +126,7 @@ if __name__ == "__main__":
 
 ---
 
-## 🎯 Target Performance Benchmarks
+## Target Performance Benchmarks
 
 | Milestone Benchmark | Target Metric | Target Threshold |
 |---|---|---|
@@ -138,7 +138,7 @@ if __name__ == "__main__":
 
 ---
 
-## 📚 Documentation Index
+## Documentation Index
 
 For exhaustive technical specifications, design decisions, and architectural contracts, see the `docs/` directory:
 
@@ -150,6 +150,6 @@ For exhaustive technical specifications, design decisions, and architectural con
 
 ---
 
-## 📄 License
+## License
 
 Flowforge is open-source software licensed under the [MIT License](LICENSE).
