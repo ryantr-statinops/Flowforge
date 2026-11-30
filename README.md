@@ -31,6 +31,19 @@ Modern data engineering and quantitative research workflows suffer from two fund
 
 ---
 
+## The Solution: Event-Driven vs. Poll-Driven
+
+Traditional orchestrators impose a severe scheduling latency penalty between consecutive tasks due to periodic database polling and message broker roundtrips. Flowforge replaces database polling with an in-memory reactive scheduler connected to workers via persistent gRPC streams:
+
+<p align="center">
+  <img alt="Traditional Poll-Driven vs Flowforge Reactive Latency" src="docs/assets/scheduling-latency-comparison.svg" width="100%">
+</p>
+
+* **Traditional (Poll-Driven):** `Task 1 Done` $\to$ `Write DB` $\to$ `Wait Poll Interval (2s-5s)` $\to$ `Scan DB` $\to$ `Enqueue Redis` $\to$ `Worker Polls` $\to$ **Total Overhead: ~2,500ms - 8,000ms**.
+* **Flowforge (Event-Driven):** `Task 1 Done` $\to$ `gRPC Stream ACK` $\to$ `O(1) Indegree Decrement` $\to$ `Push gRPC Lease` $\to$ **Total Overhead: < 10ms**.
+
+---
+
 ## High-Level Architecture
 
 <p align="center">
