@@ -164,3 +164,20 @@ To guarantee high availability and fault resilience without complex consensus al
 2. **Heartbeat Renewal:** While executing, the worker emits heartbeats every `5,000ms`. Each valid heartbeat extends the lease expiration timestamp in the Coordinator's in-memory registry.
 3. **Graceful Eviction / Preemption:** If a worker receives an OS interrupt (`SIGTERM`), it signals the coordinator via `WorkerMessage.TaskCompletionReport(status="PREEMPTED")`, releasing the lease immediately.
 4. **Crash Detection:** If a worker drops connection and misses two consecutive heartbeats ($> 15,000\text{ms}$), the Coordinator automatically marks the lease expired, updates the task state to `RETRYING`, and reschedules it to the next available worker.
+
+---
+
+## 5. Physical Deployment Topology
+
+Flowforge supports two primary deployment topologies:
+
+1. **Bare-Metal / Developer Local:**
+   * Single Go binary coordinator (`flowforge-engine`) running locally with an embedded SQLite database (`WAL` mode).
+   * Workers execute as native OS subprocesses or daemon threads on the same physical machine.
+   * Suitable for individual quantitative analysts running sub-second research iterations without cloud dependencies.
+
+2. **Containerized Multi-Process / Cluster Mode (Docker & Kubernetes):**
+   * Coordinator deployed as an ultra-compact OCI container image (Alpine or Distroless, $<25\text{MB}$).
+   * Workers deployed as horizontal OCI containers running Python 3.12 with pre-packaged scientific libraries.
+   * Persistence backed by a managed PostgreSQL instance or containerized database.
+   * Coordinator and workers communicate across an internal container network via gRPC streams on port `9090`.
