@@ -92,57 +92,13 @@ CREATE INDEX idx_lineage_merkle ON lineage_events(task_merkle_hash);
 
 ## 2. State Machine Contracts & Invariants
 
-### 2.1 Workflow Lifecycle
-```
-[ SUBMITTED ]
-      |
-      v
-[ VALIDATING ] ---> (Cycle / Schema Error) ---> [ REJECTED ]
-      |
-      v (Topological Sort Verified)
-[ RUNNING ]
-      |
-      +---> All terminal tasks SUCCESS  ---> [ COMPLETED ]
-      |
-      +---> Fatal task failure (no retry) -> [ FAILED ]
-      |
-      +---> User cancel signal ---------> [ CANCELLED ]
-```
+### 2.1 Workflow & Task Lifecycles
 
-### 2.2 Task Instance Lifecycle
-```
-                 [ PENDING ] (Awaiting upstream dependencies)
-                      |
-                      | Upstream tasks complete (Remaining indegree = 0)
-                      v
-             [ CACHE_EVALUATION ]
-               /              \
-              / (Cache Hit)    \ (Cache Miss)
-             v                  v
-        [ CACHED ]          [ READY ] (Enqueued in Priority Max-Heap)
-                                |
-                                | Leased to idle worker via gRPC
-                                v
-                            [ LEASED ]
-                                |
-                                | Worker sends execution ACK
-                                v
-                            [ RUNNING ]
-                            /         \
-            (Process Success)          (Worker Crash / Timeout / Exception)
-                    /                   \
-                   v                     v
-              [ SUCCESS ]            [ EVALUATE_RETRY ]
-                                       /            \
-                       (Retries Remaining)    (Retries Exhausted)
-                                     /                \
-                                    v                  v
-                             [ RETRYING ]          [ FAILED ]
-                                    |
-                           (Backoff elapsed)
-                                    v
-                               [ READY ]
-```
+Both Workflow Instance and Task Instance lifecycles are modeled as deterministic finite state machines, ensuring reliable execution, Merkle cache evaluation, and crash recovery:
+
+![Workflow and Task Lifecycle State Machines](../assets/lifecycle-state-machines.svg)
+
+*(Source diagram available at [`docs/assets/lifecycle-state-machines.drawio`](../assets/lifecycle-state-machines.drawio))*
 
 ---
 

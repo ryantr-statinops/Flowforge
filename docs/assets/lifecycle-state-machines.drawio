@@ -1,0 +1,137 @@
+<mxfile host="app.diagrams.net" agent="Flowforge" version="24.0.0">
+  <diagram id="lifecycle-state-machines" name="Workflow and Task Lifecycles">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1000" pageHeight="800" background="none" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Swimlane 1: Workflow Lifecycle -->
+        <mxCell id="wf_box" value="Workflow State Machine" style="swimlane;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#555555;strokeWidth=1.5;fontColor=#888888;fontSize=13;fontStyle=1;startSize=26;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="40" y="30" width="920" height="230" as="geometry" />
+        </mxCell>
+
+        <mxCell id="wf_sub" value="SUBMITTED" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#4B9CD3;strokeWidth=2;fontColor=#4B9CD3;fontStyle=1;fontFamily=Helvetica;" vertex="1" parent="wf_box">
+          <mxGeometry x="30" y="80" width="120" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="wf_val" value="VALIDATING" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#F6B26B;strokeWidth=2;fontColor=#F6B26B;fontStyle=1;fontFamily=Helvetica;" vertex="1" parent="wf_box">
+          <mxGeometry x="220" y="80" width="120" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="wf_rej" value="REJECTED" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#E06666;strokeWidth=2;fontColor=#E06666;fontStyle=1;fontFamily=Helvetica;" vertex="1" parent="wf_box">
+          <mxGeometry x="220" y="160" width="120" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="wf_run" value="RUNNING" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#93C47D;strokeWidth=2;fontColor=#93C47D;fontStyle=1;fontFamily=Helvetica;" vertex="1" parent="wf_box">
+          <mxGeometry x="420" y="80" width="120" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="wf_comp" value="COMPLETED" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#6AA84F;strokeWidth=2;fontColor=#6AA84F;fontStyle=1;fontFamily=Helvetica;" vertex="1" parent="wf_box">
+          <mxGeometry x="720" y="45" width="130" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="wf_fail" value="FAILED" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#CC0000;strokeWidth=2;fontColor=#CC0000;fontStyle=1;fontFamily=Helvetica;" vertex="1" parent="wf_box">
+          <mxGeometry x="720" y="105" width="130" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="wf_canc" value="CANCELLED" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#999999;strokeWidth=2;fontColor=#999999;fontStyle=1;fontFamily=Helvetica;" vertex="1" parent="wf_box">
+          <mxGeometry x="720" y="165" width="130" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- Edges Workflow -->
+        <mxCell id="e_wf_1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;" edge="1" parent="wf_box" source="wf_sub" target="wf_val">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_wf_2" value="Schema/Cycle Error" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;fontColor=#888888;fontSize=10;" edge="1" parent="wf_box" source="wf_val" target="wf_rej">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_wf_3" value="DAG Verified" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;fontColor=#888888;fontSize=10;" edge="1" parent="wf_box" source="wf_val" target="wf_run">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_wf_4" value="All Tasks Success" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;fontColor=#888888;fontSize=10;" edge="1" parent="wf_box" source="wf_run" target="wf_comp">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_wf_5" value="Fatal Error (No retry)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;fontColor=#888888;fontSize=10;" edge="1" parent="wf_box" source="wf_run" target="wf_fail">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_wf_6" value="Cancel Signal" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;fontColor=#888888;fontSize=10;" edge="1" parent="wf_box" source="wf_run" target="wf_canc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Swimlane 2: Task Lifecycle -->
+        <mxCell id="task_box" value="Task Instance State Machine" style="swimlane;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#555555;strokeWidth=1.5;fontColor=#888888;fontSize=13;fontStyle=1;startSize=26;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="40" y="280" width="920" height="340" as="geometry" />
+        </mxCell>
+
+        <mxCell id="t_pend" value="PENDING" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#999999;strokeWidth=2;fontColor=#999999;fontStyle=1;fontFamily=Helvetica;" vertex="1" parent="task_box">
+          <mxGeometry x="30" y="90" width="110" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="t_eval" value="CACHE_EVAL" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#F6B26B;strokeWidth=2;fontColor=#F6B26B;fontStyle=1;fontFamily=Helvetica;" vertex="1" parent="task_box">
+          <mxGeometry x="190" y="90" width="110" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="t_cache" value="CACHED" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#6AA84F;strokeWidth=2;fontColor=#6AA84F;fontStyle=1;fontFamily=Helvetica;" vertex="1" parent="task_box">
+          <mxGeometry x="190" y="190" width="110" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="t_ready" value="READY" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#4B9CD3;strokeWidth=2;fontColor=#4B9CD3;fontStyle=1;fontFamily=Helvetica;" vertex="1" parent="task_box">
+          <mxGeometry x="360" y="90" width="110" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="t_lease" value="LEASED" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#D5A6BD;strokeWidth=2;fontColor=#D5A6BD;fontStyle=1;fontFamily=Helvetica;" vertex="1" parent="task_box">
+          <mxGeometry x="520" y="90" width="110" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="t_run" value="RUNNING" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#FFD966;strokeWidth=2;fontColor=#FFD966;fontStyle=1;fontFamily=Helvetica;" vertex="1" parent="task_box">
+          <mxGeometry x="680" y="90" width="110" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="t_succ" value="SUCCESS" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#6AA84F;strokeWidth=2;fontColor=#6AA84F;fontStyle=1;fontFamily=Helvetica;" vertex="1" parent="task_box">
+          <mxGeometry x="680" y="190" width="110" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="t_retry" value="RETRYING" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#E06666;strokeWidth=2;fontColor=#E06666;fontStyle=1;fontFamily=Helvetica;" vertex="1" parent="task_box">
+          <mxGeometry x="520" y="270" width="110" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="t_fail" value="FAILED" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#CC0000;strokeWidth=2;fontColor=#CC0000;fontStyle=1;fontFamily=Helvetica;" vertex="1" parent="task_box">
+          <mxGeometry x="680" y="270" width="110" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- Edges Task -->
+        <mxCell id="e_t_1" value="Indegree = 0" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;fontColor=#888888;fontSize=10;" edge="1" parent="task_box" source="t_pend" target="t_eval">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_t_2" value="Cache Hit" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;fontColor=#888888;fontSize=10;" edge="1" parent="task_box" source="t_eval" target="t_cache">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_t_3" value="Cache Miss" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;fontColor=#888888;fontSize=10;" edge="1" parent="task_box" source="t_eval" target="t_ready">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_t_4" value="Push via gRPC" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;fontColor=#888888;fontSize=10;" edge="1" parent="task_box" source="t_ready" target="t_lease">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_t_5" value="Worker ACK" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;fontColor=#888888;fontSize=10;" edge="1" parent="task_box" source="t_lease" target="t_run">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_t_6" value="Completed" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;fontColor=#888888;fontSize=10;" edge="1" parent="task_box" source="t_run" target="t_succ">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_t_7" value="Crash / Timeout" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;fontColor=#888888;fontSize=10;" edge="1" parent="task_box" source="t_run" target="t_retry">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_t_8" value="Max Retries" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;fontColor=#888888;fontSize=10;" edge="1" parent="task_box" source="t_retry" target="t_fail">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_t_9" value="Backoff Elapsed" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;fontColor=#888888;fontSize=10;" edge="1" parent="task_box" source="t_retry" target="t_ready">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="415" y="290" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
