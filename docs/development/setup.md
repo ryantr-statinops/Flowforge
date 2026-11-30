@@ -133,7 +133,35 @@ Flowforge supports two persistence backends:
 
 ---
 
-## 6. Verifying Environment Health
+## 6. Dockerized Development Environment
+
+If you prefer not to install Go and Python toolchains locally, or need to test the multi-process cluster end-to-end, use the unified Docker Compose stack:
+
+```bash
+# Start Engine, PostgreSQL, and Worker containers
+docker compose up -d
+
+# Check health and status
+docker compose ps
+
+# Follow logs from Engine and Worker
+docker compose logs -f engine worker
+
+# Tear down environment and volumes
+docker compose down -v
+```
+
+You can also use the shorthand targets provided in the `Makefile`:
+```bash
+make docker-build  # Build all container images
+make docker-up     # Launch the stack in background
+make docker-logs   # Stream logs
+make docker-down   # Stop stack
+```
+
+---
+
+## 7. Verifying Environment Health
 
 Run the following commands to confirm that your local environment is fully configured:
 
