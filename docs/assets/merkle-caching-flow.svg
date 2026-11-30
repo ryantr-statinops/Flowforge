@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" width="100%" height="100%">
+  <defs>
+    <style>
+      .text-header { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 14px; font-weight: bold; fill: #8b949e; }
+      .text-title { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 12px; font-weight: bold; }
+      .text-sub { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 11px; fill: #8b949e; }
+      .text-hash { font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, Courier, monospace; font-size: 11px; font-weight: bold; fill: #3fb950; }
+      .text-edge { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 10px; font-weight: bold; }
+      .box { fill: none; stroke-width: 1.5; rx: 6; ry: 6; }
+      .swimlane { fill: none; stroke: #30363d; stroke-width: 1.5; rx: 8; ry: 8; }
+      .arrow { stroke: #8b949e; stroke-width: 1.5; fill: none; marker-end: url(#arrowhead); }
+    </style>
+    <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#8b949e" />
+    </marker>
+  </defs>
+
+  <!-- SECTION 1: Merkle Hash Vector Computation -->
+  <rect x="20" y="20" width="920" height="240" class="swimlane" />
+  <text x="40" y="44" class="text-header">Task Merkle Hash Vector Calculation</text>
+
+  <!-- 4 Input Vector Blocks -->
+  <rect x="40" y="65" width="200" height="48" class="box" stroke="#58a6ff" />
+  <text x="140" y="86" text-anchor="middle" class="text-title" fill="#58a6ff">1. Code AST Hash</text>
+  <text x="140" y="102" text-anchor="middle" class="text-sub">SHA256(Normalized AST)</text>
+
+  <rect x="260" y="65" width="200" height="48" class="box" stroke="#3fb950" />
+  <text x="360" y="86" text-anchor="middle" class="text-title" fill="#3fb950">2. Parameter Hash</text>
+  <text x="360" y="102" text-anchor="middle" class="text-sub">SHA256(Sorted JSON)</text>
+
+  <rect x="480" y="65" width="200" height="48" class="box" stroke="#d29922" />
+  <text x="580" y="86" text-anchor="middle" class="text-title" fill="#d29922">3. Environment Hash</text>
+  <text x="580" y="102" text-anchor="middle" class="text-sub">SHA256(Docker Digest / Lock)</text>
+
+  <rect x="700" y="65" width="200" height="48" class="box" stroke="#bc8cff" />
+  <text x="800" y="86" text-anchor="middle" class="text-title" fill="#bc8cff">4. Upstream Artifacts</text>
+  <text x="800" y="102" text-anchor="middle" class="text-sub">Sorted Hashes of Parents</text>
+
+  <!-- SHA-256 Engine Box -->
+  <rect x="220" y="145" width="480" height="42" class="box" stroke="#f85149" stroke-width="2" />
+  <text x="460" y="165" text-anchor="middle" class="text-title" fill="#f85149">Cryptographic SHA-256 Vector Engine</text>
+  <text x="460" y="179" text-anchor="middle" class="text-sub">H_task = SHA256( H_code || H_params || H_env || &#x2211;H_upstream )</text>
+
+  <!-- Connecting Lines to SHA-256 -->
+  <line x1="140" y1="113" x2="280" y2="145" class="arrow" />
+  <line x1="360" y1="113" x2="400" y2="145" class="arrow" />
+  <line x1="580" y1="113" x2="520" y2="145" class="arrow" />
+  <line x1="800" y1="113" x2="640" y2="145" class="arrow" />
+
+  <!-- Output Result Hash -->
+  <line x1="460" y1="187" x2="460" y2="208" class="arrow" />
+  <rect x="180" y="210" width="560" height="34" class="box" stroke="#3fb950" />
+  <text x="460" y="232" text-anchor="middle" class="text-hash">Digest: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855</text>
+
+  <!-- SECTION 2: Zero-Compute Caching Flow -->
+  <rect x="20" y="280" width="920" height="300" class="swimlane" />
+  <text x="40" y="304" class="text-header">Zero-Compute Reactive Caching Decision Flow</text>
+
+  <rect x="40" y="335" width="180" height="42" class="box" stroke="#58a6ff" />
+  <text x="130" y="361" text-anchor="middle" class="text-title" fill="#58a6ff">Task Ready (Indegree = 0)</text>
+
+  <line x1="220" y1="356" x2="268" y2="356" class="arrow" />
+
+  <rect x="270" y="335" width="200" height="42" class="box" stroke="#d29922" />
+  <text x="370" y="361" text-anchor="middle" class="text-title" fill="#d29922">Compute Task Merkle Hash</text>
+
+  <line x1="470" y1="356" x2="518" y2="356" class="arrow" />
+
+  <rect x="520" y="335" width="190" height="42" class="box" stroke="#f85149" />
+  <text x="615" y="361" text-anchor="middle" class="text-title" fill="#f85149">Query Cache Index (&lt; 1ms)</text>
+
+  <!-- Hit Branch -->
+  <path d="M 580 377 L 580 432 L 482 432" class="arrow" />
+  <text x="540" y="415" class="text-edge" fill="#3fb950">CACHE HIT</text>
+
+  <rect x="230" y="410" width="250" height="85" class="box" stroke="#3fb950" stroke-width="2" />
+  <text x="355" y="433" text-anchor="middle" class="text-title" fill="#3fb950">Zero-Compute Cache Hit</text>
+  <text x="355" y="452" text-anchor="middle" class="text-sub">&#x2022; Mark Status: CACHED</text>
+  <text x="355" y="468" text-anchor="middle" class="text-sub">&#x2022; Fetch Existing Artifact URI</text>
+  <text x="355" y="484" text-anchor="middle" class="text-sub">&#x2022; Decrement Dependents O(1)</text>
+
+  <!-- Miss Branch -->
+  <path d="M 650 377 L 650 432 L 708 432" class="arrow" />
+  <text x="660" y="415" class="text-edge" fill="#8b949e">CACHE MISS</text>
+
+  <rect x="710" y="410" width="230" height="85" class="box" stroke="#8b949e" stroke-width="2" />
+  <text x="825" y="433" text-anchor="middle" class="text-title" fill="#8b949e">Cold Cache Miss</text>
+  <text x="825" y="452" text-anchor="middle" class="text-sub">&#x2022; Enqueue Ready Max-Heap</text>
+  <text x="825" y="468" text-anchor="middle" class="text-sub">&#x2022; Lease to Worker via gRPC</text>
+  <text x="825" y="484" text-anchor="middle" class="text-sub">&#x2022; Persist Artifact &amp; Hash on ACK</text>
+</svg>

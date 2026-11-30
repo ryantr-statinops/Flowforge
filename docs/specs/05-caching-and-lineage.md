@@ -18,22 +18,9 @@ A task's execution hash ($\mathcal{H}_{\text{task}}$) is mathematically determin
 
 $$\mathcal{H}_{\text{task}} = \text{SHA256} \left( \mathcal{H}_{\text{code}} \parallel \mathcal{H}_{\text{params}} \parallel \mathcal{H}_{\text{env}} \parallel \sum_{p \in \text{Parents}} \mathcal{H}_{\text{artifact}}(p) \right)$$
 
-```
-+--------------------------------------------------------------+
-|                    Task Merkle Hash Vector                   |
-+--------------------------------------------------------------+
-| 1. Code AST Hash:      SHA256(Normalized Function Bytecode)  |
-| 2. Parameter Hash:     SHA256(Canonical Sorted JSON Params)  |
-| 3. Environment Hash:   SHA256(Docker Digest or Pkg Versions) |
-| 4. Upstream Artifacts: Sorted SHA256 Hashes of Parent Outputs |
-+--------------------------------------------------------------+
-                               |
-                               v
-                       [ SHA-256 Engine ]
-                               |
-                               v
-             Task Execution Hash: e3b0c44298fc1c14...
-```
+![Task Merkle Hash Vector](../assets/merkle-caching-flow.svg)
+
+*(Source diagram available at [`docs/assets/merkle-caching-flow.drawio`](../assets/merkle-caching-flow.drawio))*
 
 ### Component Details
 1. **$\mathcal{H}_{\text{code}}$ (Normalized Code AST):**
@@ -53,25 +40,7 @@ $$\mathcal{H}_{\text{task}} = \text{SHA256} \left( \mathcal{H}_{\text{code}} \pa
 
 During workflow scheduling, cache evaluation occurs seamlessly in the Go Coordinator prior to worker dispatch:
 
-```
-                  [ Task Becomes Ready ]
-                            |
-                            v
-              [ Calculate Task Merkle Hash ]
-                            |
-                            v
-       [ Query Persistent Cache Index (DB / In-Memory) ]
-                         /     \
-                        /       \
-             (Cache Hit)         (Cache Miss)
-                    /             \
-                   v               v
-    +-----------------------+     +-----------------------+
-    | Mark Status: CACHED   |     | Enqueue to Max-Heap   |
-    | Fetch Artifact Pointer|     | Lease to Worker via   |
-    | Decrement Dependents  |     | gRPC Stream           |
-    +-----------------------+     +-----------------------+
-```
+*The zero-compute decision flow illustrated in the diagram above ensures cache queries complete in sub-millisecond time.*
 
 * **Latency:** Cache hits resolve in $< 1\text{ms}$ in-memory, immediately triggering downstream dependency resolution without waking up worker processes.
 

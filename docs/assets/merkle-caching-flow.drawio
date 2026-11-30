@@ -1,0 +1,80 @@
+<mxfile host="app.diagrams.net" agent="Flowforge" version="24.0.0">
+  <diagram id="merkle-caching-flow" name="Merkle Hashing and Reactive Caching">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1000" pageHeight="800" background="none" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Swimlane 1: Merkle Hash Vector -->
+        <mxCell id="merkle_box" value="Task Merkle Hash Vector Calculation" style="swimlane;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#555555;strokeWidth=1.5;fontColor=#888888;fontSize=13;fontStyle=1;startSize=26;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="40" y="30" width="920" height="260" as="geometry" />
+        </mxCell>
+
+        <!-- 4 input components -->
+        <mxCell id="h_code" value="&lt;b&gt;1. Code AST Hash&lt;/b&gt;&lt;br&gt;SHA256(Normalized Bytecode)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#4B9CD3;strokeWidth=1.5;fontColor=#4B9CD3;fontSize=11;fontFamily=Helvetica;" vertex="1" parent="merkle_box">
+          <mxGeometry x="30" y="50" width="200" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="h_params" value="&lt;b&gt;2. Parameter Hash&lt;/b&gt;&lt;br&gt;SHA256(Canonical Sorted JSON)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#93C47D;strokeWidth=1.5;fontColor=#93C47D;fontSize=11;fontFamily=Helvetica;" vertex="1" parent="merkle_box">
+          <mxGeometry x="250" y="50" width="200" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="h_env" value="&lt;b&gt;3. Environment Hash&lt;/b&gt;&lt;br&gt;SHA256(Docker Digest / Lockfile)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#F6B26B;strokeWidth=1.5;fontColor=#F6B26B;fontSize=11;fontFamily=Helvetica;" vertex="1" parent="merkle_box">
+          <mxGeometry x="470" y="50" width="200" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="h_art" value="&lt;b&gt;4. Upstream Artifacts&lt;/b&gt;&lt;br&gt;Sorted SHA256 of Parent Outputs" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#D5A6BD;strokeWidth=1.5;fontColor=#D5A6BD;fontSize=11;fontFamily=Helvetica;" vertex="1" parent="merkle_box">
+          <mxGeometry x="690" y="50" width="200" height="50" as="geometry" />
+        </mxCell>
+
+        <!-- SHA-256 Engine -->
+        <mxCell id="engine_sha" value="&lt;b&gt;Cryptographic SHA-256 Vector Engine&lt;/b&gt;&lt;br&gt;H = SHA256( H_code || H_params || H_env || sum(H_parents) )" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#E06666;strokeWidth=2;fontColor=#E06666;fontSize=12;fontFamily=Helvetica;" vertex="1" parent="merkle_box">
+          <mxGeometry x="220" y="135" width="480" height="45" as="geometry" />
+        </mxCell>
+
+        <!-- Result Hash -->
+        <mxCell id="res_hash" value="&lt;b&gt;Task Merkle Execution Digest&lt;/b&gt;&lt;br&gt;e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#6AA84F;strokeWidth=2;fontColor=#6AA84F;fontSize=12;fontFamily=Courier New;" vertex="1" parent="merkle_box">
+          <mxGeometry x="150" y="200" width="620" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- Edges Merkle -->
+        <mxCell id="e_m1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;" edge="1" parent="merkle_box" source="h_code" target="engine_sha"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_m2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;" edge="1" parent="merkle_box" source="h_params" target="engine_sha"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_m3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;" edge="1" parent="merkle_box" source="h_env" target="engine_sha"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_m4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;" edge="1" parent="merkle_box" source="h_art" target="engine_sha"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_m5" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;" edge="1" parent="merkle_box" source="engine_sha" target="res_hash"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- Swimlane 2: Zero-Compute Reactive Caching Flow -->
+        <mxCell id="flow_box" value="Zero-Compute Reactive Caching Decision Flow" style="swimlane;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#555555;strokeWidth=1.5;fontColor=#888888;fontSize=13;fontStyle=1;startSize=26;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="40" y="310" width="920" height="270" as="geometry" />
+        </mxCell>
+
+        <mxCell id="c_ready" value="Task Ready (Indegree = 0)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#4B9CD3;strokeWidth=1.5;fontColor=#4B9CD3;fontStyle=1;fontFamily=Helvetica;" vertex="1" parent="flow_box">
+          <mxGeometry x="40" y="60" width="180" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="c_calc" value="Compute Task Merkle Hash" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#F6B26B;strokeWidth=1.5;fontColor=#F6B26B;fontStyle=1;fontFamily=Helvetica;" vertex="1" parent="flow_box">
+          <mxGeometry x="270" y="60" width="190" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="c_query" value="Query Cache Index (&lt; 1ms)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#E06666;strokeWidth=1.5;fontColor=#E06666;fontStyle=1;fontFamily=Helvetica;" vertex="1" parent="flow_box">
+          <mxGeometry x="510" y="60" width="180" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="c_hit" value="&lt;b&gt;Zero-Compute Cache Hit&lt;/b&gt;&lt;br&gt;Mark Status: CACHED&lt;br&gt;Bind Existing Artifact URI&lt;br&gt;Decrement Dependents O(1)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#6AA84F;strokeWidth=2;fontColor=#6AA84F;fontSize=11;fontFamily=Helvetica;" vertex="1" parent="flow_box">
+          <mxGeometry x="400" y="150" width="200" height="90" as="geometry" />
+        </mxCell>
+
+        <mxCell id="c_miss" value="&lt;b&gt;Cold Cache Miss&lt;/b&gt;&lt;br&gt;Enqueue Ready Max-Heap&lt;br&gt;Lease to Worker via gRPC&lt;br&gt;Persist Output Hash on ACK" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#999999;strokeWidth=2;fontColor=#999999;fontSize=11;fontFamily=Helvetica;" vertex="1" parent="flow_box">
+          <mxGeometry x="660" y="150" width="200" height="90" as="geometry" />
+        </mxCell>
+
+        <!-- Edges Flow -->
+        <mxCell id="e_f1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;" edge="1" parent="flow_box" source="c_ready" target="c_calc"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_f2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;" edge="1" parent="flow_box" source="c_calc" target="c_query"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_f3" value="HIT" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#6AA84F;strokeWidth=1.5;fontColor=#6AA84F;fontStyle=1;" edge="1" parent="flow_box" source="c_query" target="c_hit"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_f4" value="MISS" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#999999;strokeWidth=1.5;fontColor=#999999;fontStyle=1;" edge="1" parent="flow_box" source="c_query" target="c_miss"><mxGeometry relative="1" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
