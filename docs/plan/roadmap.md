@@ -10,41 +10,9 @@ Instead, the project progresses through five disciplined phases where each phase
 
 ## 2. Five-Phase Implementation Roadmap
 
-```
-+------------------------------------------------------------------------+
-| Phase 01: Graph Core & Pure DSA (Go)                                   |
-| - Custom Adjacency List  - Kahn's Algorithm  - 3-Color DFS Cycle Trace |
-| - Dynamic Critical Path  - Priority Max-Heap - 100K Node Benchmarks    |
-+-----------------------------------+------------------------------------+
-                                    |
-                                    v
-+------------------------------------------------------------------------+
-| Phase 02: Python SDK & Control Plane API                               |
-| - @task & @workflow DSL  - AST Code Normalizer - JSON Schema Spec      |
-| - Go Ingestion Server    - In-Process Local Runner for pytest          |
-+-----------------------------------+------------------------------------+
-                                    |
-                                    v
-+------------------------------------------------------------------------+
-| Phase 03: Distributed Workers & gRPC Leasing                           |
-| - Bidirectional gRPC     - Worker Heartbeats & Leases (TTL 15s)        |
-| - Subprocess Task Pool   - Preemption & Crash Recovery                 |
-+-----------------------------------+------------------------------------+
-                                    |
-                                    v
-+------------------------------------------------------------------------+
-| Phase 04: Smart Caching & Persistent State                             |
-| - Merkle DAG Hasher      - SQLite / PostgreSQL State Engine            |
-| - S3/MinIO Artifact Store- Failure Replay & Lineage Audit Export       |
-+-----------------------------------+------------------------------------+
-                                    |
-                                    v
-+------------------------------------------------------------------------+
-| Phase 05: Flagship Quant Pipeline & Benchmark Suite                    |
-| - Multi-Asset Research   - Head-to-head vs Airflow Latency Benchmarks  |
-| - Production Hardening   - Open Source v1.0 Release                    |
-+------------------------------------------------------------------------+
-```
+![Flowforge 5-Phase Implementation Roadmap](../assets/roadmap-phases.svg)
+
+*(Source diagram available at [`docs/assets/roadmap-phases.drawio`](../assets/roadmap-phases.drawio))*
 
 ---
 

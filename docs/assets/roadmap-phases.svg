@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 520" width="100%" height="100%">
+  <defs>
+    <style>
+      .text-title { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; font-weight: bold; }
+      .text-sub { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 11px; fill: #8b949e; }
+      .box { fill: none; stroke-width: 2; rx: 6; ry: 6; }
+      .arrow { stroke: #8b949e; stroke-width: 1.5; fill: none; marker-end: url(#arrowhead); }
+    </style>
+    <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#8b949e" />
+    </marker>
+  </defs>
+
+  <!-- Phase 1 -->
+  <rect x="50" y="20" width="760" height="58" class="box" stroke="#58a6ff" />
+  <text x="430" y="44" text-anchor="middle" class="text-title" fill="#58a6ff">Phase 01: Graph Core &amp; Pure DSA (Go)</text>
+  <text x="430" y="62" text-anchor="middle" class="text-sub">Adjacency List O(V+E) | Kahn's Topo Sort | 3-Color DFS Cycle Trace | Critical Path | Ready Max-Heap</text>
+
+  <line x1="430" y1="78" x2="430" y2="108" class="arrow" />
+
+  <!-- Phase 2 -->
+  <rect x="50" y="110" width="760" height="58" class="box" stroke="#3fb950" />
+  <text x="430" y="134" text-anchor="middle" class="text-title" fill="#3fb950">Phase 02: Python SDK &amp; Control Plane Ingestion API</text>
+  <text x="430" y="152" text-anchor="middle" class="text-sub">@task &amp; @workflow DSL | AST Normalizer | JSON Schema Spec | Ingestion Server | In-Process Local Runner</text>
+
+  <line x1="430" y1="168" x2="430" y2="198" class="arrow" />
+
+  <!-- Phase 3 -->
+  <rect x="50" y="200" width="760" height="58" class="box" stroke="#d29922" />
+  <text x="430" y="224" text-anchor="middle" class="text-title" fill="#d29922">Phase 03: Distributed Workers &amp; gRPC Leasing</text>
+  <text x="430" y="242" text-anchor="middle" class="text-sub">Bidirectional gRPC Stream | Worker Leases (TTL 15s) | Subprocess Sandbox | Crash Recovery &amp; Failover</text>
+
+  <line x1="430" y1="258" x2="430" y2="288" class="arrow" />
+
+  <!-- Phase 4 -->
+  <rect x="50" y="290" width="760" height="58" class="box" stroke="#bc8cff" />
+  <text x="430" y="314" text-anchor="middle" class="text-title" fill="#bc8cff">Phase 04: Smart Caching &amp; Persistent State</text>
+  <text x="430" y="332" text-anchor="middle" class="text-sub">Merkle DAG Hasher | SQLite / PostgreSQL State Engine | S3/MinIO Artifact Store | Audit Lineage Export</text>
+
+  <line x1="430" y1="348" x2="430" y2="378" class="arrow" />
+
+  <!-- Phase 5 -->
+  <rect x="50" y="380" width="760" height="58" class="box" stroke="#2ea043" />
+  <text x="430" y="404" text-anchor="middle" class="text-title" fill="#2ea043">Phase 05: Flagship Quant Pipeline &amp; Benchmark Suite</text>
+  <text x="430" y="422" text-anchor="middle" class="text-sub">Multi-Asset Research Demo | Head-to-Head Airflow Benchmarks | Production Hardening | v1.0 Release</text>
+</svg>

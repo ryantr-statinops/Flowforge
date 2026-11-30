@@ -1,0 +1,41 @@
+<mxfile host="app.diagrams.net" agent="Flowforge" version="24.0.0">
+  <diagram id="roadmap-phases" name="Flowforge 5-Phase Roadmap">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="900" pageHeight="600" background="none" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Phase 1 -->
+        <mxCell id="p1" value="&lt;b&gt;Phase 01: Graph Core &amp;amp; Pure DSA (Go)&lt;/b&gt;&lt;br&gt;Custom Adjacency List | Kahn&#39;s Algorithm | 3-Color DFS Cycle Trace | Dynamic Critical Path | Ready Max-Heap" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#4B9CD3;strokeWidth=2;fontColor=#4B9CD3;fontSize=12;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="100" y="30" width="700" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Phase 2 -->
+        <mxCell id="p2" value="&lt;b&gt;Phase 02: Python SDK &amp;amp; Control Plane API&lt;/b&gt;&lt;br&gt;@task &amp;amp; @workflow DSL | AST Normalizer | JSON Schema Spec | Go Ingestion Server | In-Process Local Runner" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#93C47D;strokeWidth=2;fontColor=#93C47D;fontSize=12;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="100" y="130" width="700" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Phase 3 -->
+        <mxCell id="p3" value="&lt;b&gt;Phase 03: Distributed Workers &amp;amp; gRPC Leasing&lt;/b&gt;&lt;br&gt;Bidirectional gRPC | Worker Heartbeats &amp;amp; Leases (TTL 15s) | Subprocess Task Pool | Crash Recovery &amp;amp; Failover" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#F6B26B;strokeWidth=2;fontColor=#F6B26B;fontSize=12;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="100" y="230" width="700" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Phase 4 -->
+        <mxCell id="p4" value="&lt;b&gt;Phase 04: Smart Caching &amp;amp; Persistent State&lt;/b&gt;&lt;br&gt;Merkle DAG Hasher | SQLite / PostgreSQL State Engine | S3/MinIO Artifact Store | Audit Lineage Export" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#D5A6BD;strokeWidth=2;fontColor=#D5A6BD;fontSize=12;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="100" y="330" width="700" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Phase 5 -->
+        <mxCell id="p5" value="&lt;b&gt;Phase 05: Flagship Quant Pipeline &amp;amp; Benchmark Suite&lt;/b&gt;&lt;br&gt;Multi-Asset Research Demo | Head-to-Head Airflow Latency Benchmarks | Production Hardening | v1.0 Release" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#6AA84F;strokeWidth=2;fontColor=#6AA84F;fontSize=12;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="100" y="430" width="700" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Connecting Arrows -->
+        <mxCell id="e1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;" edge="1" parent="1" source="p1" target="p2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;" edge="1" parent="1" source="p2" target="p3"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;" edge="1" parent="1" source="p3" target="p4"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;" edge="1" parent="1" source="p4" target="p5"><mxGeometry relative="1" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
