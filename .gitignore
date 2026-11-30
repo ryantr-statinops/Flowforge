@@ -1,0 +1,68 @@
+# Binaries and build artifacts
+bin/
+dist/
+build/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Go dependencies and workspace
+vendor/
+go.work
+go.work.sum
+
+# Python virtual environments and caches
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+env/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+*.egg-info/
+.eggs/
+
+# SQLite databases, local state and persistence
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+data/
+storage/
+tmp/
+
+# Logs and debug files
+*.log
+logs/
+pprof/
+cpu.pprof
+mem.pprof
+trace.out
+
+# Docker local overrides and volumes
+docker-compose.override.yml
+.docker-data/
+
+# Environment files and credentials
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# IDE and OS files
+.idea/
+.vscode/
+*.sublime-project
+*.sublime-workspace
+.DS_Store
+Thumbs.db
