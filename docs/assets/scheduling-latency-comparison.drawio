@@ -1,0 +1,82 @@
+<mxfile host="app.diagrams.net" agent="Flowforge" version="24.0.0">
+  <diagram id="scheduling-latency-comparison" name="Traditional vs Flowforge Latency Comparison">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="900" pageHeight="500" background="none" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- 1. Traditional Poll-Driven Architecture -->
+        <mxCell id="trad_box" value="Traditional Poll-Driven Architecture (Airflow / Celery)" style="swimlane;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#E06666;strokeWidth=1.5;fontColor=#E06666;fontSize=13;fontStyle=1;startSize=26;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="30" y="30" width="840" height="180" as="geometry" />
+        </mxCell>
+
+        <mxCell id="t1" value="Task 1 Done" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#888888;strokeWidth=1.5;fontColor=#888888;fontFamily=Helvetica;" vertex="1" parent="trad_box">
+          <mxGeometry x="20" y="50" width="100" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="t2" value="Write State&lt;br&gt;to DB" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#888888;strokeWidth=1.5;fontColor=#888888;fontFamily=Helvetica;" vertex="1" parent="trad_box">
+          <mxGeometry x="150" y="50" width="100" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="t3" value="Wait Poll Interval&lt;br&gt;&lt;b&gt;(2,000ms - 5,000ms)&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#E06666;strokeWidth=2;fontColor=#E06666;fontFamily=Helvetica;" vertex="1" parent="trad_box">
+          <mxGeometry x="280" y="50" width="140" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="t4" value="Scheduler&lt;br&gt;Scans DB" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#888888;strokeWidth=1.5;fontColor=#888888;fontFamily=Helvetica;" vertex="1" parent="trad_box">
+          <mxGeometry x="450" y="50" width="100" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="t5" value="Enqueue&lt;br&gt;Redis / RMQ" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#888888;strokeWidth=1.5;fontColor=#888888;fontFamily=Helvetica;" vertex="1" parent="trad_box">
+          <mxGeometry x="580" y="50" width="100" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="t6" value="Worker Polls &amp;amp;&lt;br&gt;Task 2 Starts" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#888888;strokeWidth=1.5;fontColor=#888888;fontFamily=Helvetica;" vertex="1" parent="trad_box">
+          <mxGeometry x="710" y="50" width="110" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="trad_bar" value="Total Transition Overhead: ~2,500ms - 8,000ms (High Database &amp;amp; Message Queue Tax)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#E06666;strokeWidth=1.5;fontColor=#E06666;fontStyle=1;fontSize=11;fontFamily=Helvetica;" vertex="1" parent="trad_box">
+          <mxGeometry x="20" y="120" width="800" height="35" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_t1" style="edgeStyle=none;html=1;strokeColor=#888888;strokeWidth=1.5;" edge="1" parent="trad_box" source="t1" target="t2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_t2" style="edgeStyle=none;html=1;strokeColor=#888888;strokeWidth=1.5;" edge="1" parent="trad_box" source="t2" target="t3"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_t3" style="edgeStyle=none;html=1;strokeColor=#888888;strokeWidth=1.5;" edge="1" parent="trad_box" source="t3" target="t4"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_t4" style="edgeStyle=none;html=1;strokeColor=#888888;strokeWidth=1.5;" edge="1" parent="trad_box" source="t4" target="t5"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_t5" style="edgeStyle=none;html=1;strokeColor=#888888;strokeWidth=1.5;" edge="1" parent="trad_box" source="t5" target="t6"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- 2. Flowforge Event-Driven Reactive Architecture -->
+        <mxCell id="ff_box" value="Flowforge Event-Driven Reactive Architecture" style="swimlane;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#6AA84F;strokeWidth=2;fontColor=#6AA84F;fontSize=13;fontStyle=1;startSize=26;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="30" y="240" width="840" height="180" as="geometry" />
+        </mxCell>
+
+        <mxCell id="f1" value="Task 1 Done" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#3fb950;strokeWidth=1.5;fontColor=#3fb950;fontFamily=Helvetica;" vertex="1" parent="ff_box">
+          <mxGeometry x="20" y="50" width="110" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="f2" value="gRPC Completion&lt;br&gt;Stream ACK" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#58a6ff;strokeWidth=1.5;fontColor=#58a6ff;fontFamily=Helvetica;" vertex="1" parent="ff_box">
+          <mxGeometry x="190" y="50" width="140" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="f3" value="Go Coordinator Engine&lt;br&gt;&lt;b&gt;O(1) Indegree Decrement&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#F6B26B;strokeWidth=2;fontColor=#F6B26B;fontFamily=Helvetica;" vertex="1" parent="ff_box">
+          <mxGeometry x="390" y="50" width="180" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="f4" value="Push gRPC Lease&lt;br&gt;Direct to Worker" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#58a6ff;strokeWidth=1.5;fontColor=#58a6ff;fontFamily=Helvetica;" vertex="1" parent="ff_box">
+          <mxGeometry x="630" y="50" width="130" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="f5" value="Task 2 Starts" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#3fb950;strokeWidth=1.5;fontColor=#3fb950;fontFamily=Helvetica;" vertex="1" parent="ff_box">
+          <mxGeometry x="810" y="50" width="10" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="ff_bar" value="Total Transition Overhead: &lt; 10ms (In-Memory Zero-Polling Reactive Dispatch)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#6AA84F;strokeWidth=2;fontColor=#6AA84F;fontStyle=1;fontSize=11;fontFamily=Helvetica;" vertex="1" parent="ff_box">
+          <mxGeometry x="20" y="120" width="800" height="35" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_f1" style="edgeStyle=none;html=1;strokeColor=#888888;strokeWidth=1.5;" edge="1" parent="ff_box" source="f1" target="f2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_f2" style="edgeStyle=none;html=1;strokeColor=#888888;strokeWidth=1.5;" edge="1" parent="ff_box" source="f2" target="f3"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_f3" style="edgeStyle=none;html=1;strokeColor=#888888;strokeWidth=1.5;" edge="1" parent="ff_box" source="f3" target="f4"><mxGeometry relative="1" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

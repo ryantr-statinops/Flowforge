@@ -31,15 +31,9 @@ In conventional workflow engines (e.g., Apache Airflow):
 
 ## 3. The Flowforge Solution
 
-```
-Traditional (Poll-Driven):
-[Task 1 Done] -> [Write DB] ... [Wait Poll Interval: 2s-5s] ... [Scheduler Scans DB] -> [Enqueue Redis] -> [Worker Polls] -> [Task 2 Starts]
-Total Transition Overhead: ~2,500ms - 8,000ms
+![Traditional Poll-Driven vs Flowforge Reactive Latency](../assets/scheduling-latency-comparison.svg)
 
-Flowforge (Event-Driven Reactive):
-[Task 1 Done] -> [gRPC Status Stream] -> [Go Coordinator: O(1) Indegree Decrement] -> [Push gRPC Lease] -> [Worker Task 2 Starts]
-Total Transition Overhead: < 10ms
-```
+*(Source diagram available at [`docs/assets/scheduling-latency-comparison.drawio`](../assets/scheduling-latency-comparison.drawio))*
 
 1. **Reactive In-Memory Graph Scheduling:** The Go coordinator maintains an in-memory dependency graph. Task completions immediately trigger an $O(1)$ indegree decrement for downstream dependents. When a dependent's indegree reaches zero, it is placed into a ready Priority Queue and streamed directly to an idle worker over a persistent gRPC connection.
 2. **Zero-Bloat Single-Binary Control Plane:** The coordinator contains its own queue and scheduler logic. It can run in standalone mode with embedded storage (SQLite) or production mode (PostgreSQL), without needing Redis, RabbitMQ, or Celery.
