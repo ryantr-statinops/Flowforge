@@ -61,6 +61,11 @@ sdk/python/
   - [ ] Stream stdout/stderr chunks and emit `TaskCompletionReport`.
   - [ ] Handle `SIGTERM` signals: emit preemption notice and release lease cleanly.
 
+- [ ] **Task 3.5: Containerized Worker & Multi-Process Stack (`Dockerfile.worker`, `docker-compose.yml`)**
+  - [ ] Build OCI container image for Python Worker with pre-installed scientific dependencies.
+  - [ ] Validate automated worker discovery and registration inside isolated container bridge network.
+  - [ ] Run containerized crash failover test: simulate `docker stop` / `docker kill` on worker container.
+
 ---
 
 ## 4. Test Matrix & Edge Cases
