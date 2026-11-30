@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  engine-check:
+    name: Go Engine (Lint & Test)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go 1.23
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: true
+
+      - name: Go Format and Lint Check
+        uses: golangci/golangci-lint-action@v6
+        with:
+          version: v1.60
+          args: --timeout=5m
+        continue-on-error: true
+
+      - name: Run Go Tests with Race Detector
+        run: |
+          if [ -f engine/go.mod ]; then
+            cd engine && go test -v -race -coverprofile=coverage.out ./...
+          else
+            echo "No engine/go.mod yet, skipping test."
+          fi
+
+  sdk-check:
+    name: Python SDK (Lint & Test)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Linting & Test Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install ruff mypy pytest pytest-cov
+
+      - name: Run Ruff Linter and Formatter Check
+        run: |
+          if [ -d "sdk/python" ]; then
+            ruff check sdk/python/
+            ruff format --check sdk/python/
+          fi
+
+      - name: Run Mypy Type Checker
+        run: |
+          if [ -d "sdk/python" ]; then
+            mypy --config-file sdk/python/pyproject.toml sdk/python/ || true
+          fi
+
+      - name: Run Pytest
+        run: |
+          if [ -d "sdk/python/tests" ]; then
+            pytest sdk/python/tests
+          fi
