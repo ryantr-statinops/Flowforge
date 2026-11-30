@@ -93,6 +93,23 @@ if __name__ == "__main__":
     quant_pipeline.run(ticker="ETH-USDT")
 ```
 
+### Docker Quickstart (Full Stack)
+
+To run the complete isolated stack (Go Control Plane, PostgreSQL, and Python Worker):
+
+```bash
+# Clone and spin up full environment
+git clone https://github.com/ryantr-statinops/Flowforge.git
+cd Flowforge
+docker compose up -d
+
+# Verify services status
+docker compose ps
+
+# Follow logs
+docker compose logs -f
+```
+
 ---
 
 ## Target Performance Benchmarks
