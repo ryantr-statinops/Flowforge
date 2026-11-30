@@ -1,0 +1,66 @@
+<mxfile host="app.diagrams.net" agent="Flowforge" version="24.0.0">
+  <diagram id="flowforge-system-components" name="Flowforge System Components">
+    <mxGraphModel dx="1000" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="900" pageHeight="700" background="none" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- 1. Client Tier -->
+        <mxCell id="client" value="&lt;b&gt;User / Research Code (Python SDK)&lt;/b&gt;&lt;br&gt;@task, @workflow DSL | AST Code Normalizer | In-Process Local Runner" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#4B9CD3;strokeWidth=2;fontColor=#4B9CD3;fontSize=13;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="220" y="30" width="460" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Edge Client -> Ingestion -->
+        <mxCell id="edge1" value="HTTP / gRPC Submission (DAG JSON Spec)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;fontColor=#888888;fontSize=11;fontFamily=Helvetica;align=center;" edge="1" parent="1" source="client" target="ingestion">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- 2. Go Coordinator Container -->
+        <mxCell id="coordinator" value="Go Coordinator (Single-Binary Control Plane)" style="swimlane;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#555555;strokeWidth=2;fontColor=#888888;fontSize=13;fontStyle=1;startSize=28;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="170" y="150" width="560" height="340" as="geometry" />
+        </mxCell>
+
+        <!-- Ingestion API -->
+        <mxCell id="ingestion" value="&lt;b&gt;Ingestion API&lt;/b&gt;&lt;br&gt;JSON Schema Validator | Auth Middleware" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#E06666;strokeWidth=1.5;fontColor=#E06666;fontSize=12;fontFamily=Helvetica;" vertex="1" parent="coordinator">
+          <mxGeometry x="80" y="45" width="400" height="45" as="geometry" />
+        </mxCell>
+
+        <!-- In-Memory Graph -->
+        <mxCell id="graph" value="&lt;b&gt;In-Memory Graph Engine (Pure DSA)&lt;/b&gt;&lt;br&gt;Adjacency List O(V+E) | Kahn&#39;s Topo Sort | 3-Color DFS Cycle | Critical Path" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#F6B26B;strokeWidth=1.5;fontColor=#F6B26B;fontSize=12;fontFamily=Helvetica;" vertex="1" parent="coordinator">
+          <mxGeometry x="80" y="115" width="400" height="45" as="geometry" />
+        </mxCell>
+
+        <!-- Reactive Scheduler -->
+        <mxCell id="scheduler" value="&lt;b&gt;Reactive Scheduler&lt;/b&gt;&lt;br&gt;Ready Queue (Max-Heap) | Worker Resource Matcher | Lease TTL Manager" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#6AA84F;strokeWidth=1.5;fontColor=#6AA84F;fontSize=12;fontFamily=Helvetica;" vertex="1" parent="coordinator">
+          <mxGeometry x="80" y="185" width="400" height="45" as="geometry" />
+        </mxCell>
+
+        <!-- State & Persistence -->
+        <mxCell id="persistence" value="&lt;b&gt;State &amp;amp; Persistence Layer&lt;/b&gt;&lt;br&gt;SQLite (Zero-Config WAL) / PostgreSQL (Cluster Scale)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#999999;strokeWidth=1.5;fontColor=#999999;fontSize=12;fontFamily=Helvetica;" vertex="1" parent="coordinator">
+          <mxGeometry x="80" y="255" width="400" height="45" as="geometry" />
+        </mxCell>
+
+        <!-- Internal Connections -->
+        <mxCell id="edge_ing_graph" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;" edge="1" parent="coordinator" source="ingestion" target="graph">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_graph_sched" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;" edge="1" parent="coordinator" source="graph" target="scheduler">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_sched_persist" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;" edge="1" parent="coordinator" source="scheduler" target="persistence">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- 3. Worker Nodes Tier -->
+        <mxCell id="workers" value="&lt;b&gt;Distributed Worker Pool (Python 3.12 Runtime)&lt;/b&gt;&lt;br&gt;Subprocess Sandbox Isolation | Dynamic Heartbeats (5s) | Preemption Handler" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#93C47D;strokeWidth=2;fontColor=#93C47D;fontSize=13;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="220" y="550" width="460" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Edge Coordinator -> Workers -->
+        <mxCell id="edge_grpc" value="gRPC Bidirectional Stream (Register, Lease, Heartbeat, Complete)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#888888;strokeWidth=1.5;fontColor=#888888;fontSize=11;fontFamily=Helvetica;align=center;" edge="1" parent="1" source="persistence" target="workers">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

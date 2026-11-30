@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 660" width="100%" height="100%">
+  <defs>
+    <style>
+      .text-title { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 14px; font-weight: bold; }
+      .text-sub { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 12px; }
+      .text-label { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 11px; fill: #8b949e; }
+      .box { fill: none; stroke-width: 2; rx: 6; ry: 6; }
+      .box-sub { fill: none; stroke-width: 1.5; rx: 4; ry: 4; }
+      .arrow { stroke: #8b949e; stroke-width: 1.5; fill: none; marker-end: url(#arrowhead); }
+    </style>
+    <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#8b949e" />
+    </marker>
+  </defs>
+
+  <!-- 1. Client Tier -->
+  <rect x="220" y="30" width="460" height="64" class="box" stroke="#58a6ff" />
+  <text x="450" y="55" text-anchor="middle" class="text-title" fill="#58a6ff">User / Research Code (Python SDK)</text>
+  <text x="450" y="76" text-anchor="middle" class="text-sub" fill="#8b949e">@task, @workflow DSL | AST Normalizer | In-Process Local Runner</text>
+
+  <!-- Arrow Client -> Coordinator -->
+  <line x1="450" y1="94" x2="450" y2="148" class="arrow" />
+  <text x="460" y="125" class="text-label" text-anchor="start">HTTP / gRPC Submission (DAG JSON Spec)</text>
+
+  <!-- 2. Go Coordinator Container -->
+  <rect x="170" y="150" width="560" height="340" class="box" stroke="#8b949e" stroke-dasharray="4 4" />
+  <text x="190" y="174" class="text-title" fill="#e6edf3">Go Coordinator (Single-Binary Control Plane)</text>
+
+  <!-- Ingestion API -->
+  <rect x="210" y="195" width="480" height="48" class="box-sub" stroke="#f85149" />
+  <text x="450" y="216" text-anchor="middle" class="text-title" fill="#f85149">Ingestion API</text>
+  <text x="450" y="233" text-anchor="middle" class="text-sub" fill="#8b949e">JSON Schema Validator | Authentication Middleware</text>
+
+  <!-- Arrow Ingestion -> Graph Engine -->
+  <line x1="450" y1="243" x2="450" y2="263" class="arrow" />
+
+  <!-- In-Memory Graph -->
+  <rect x="210" y="265" width="480" height="48" class="box-sub" stroke="#d29922" />
+  <text x="450" y="286" text-anchor="middle" class="text-title" fill="#d29922">In-Memory Graph Engine (Pure DSA)</text>
+  <text x="450" y="303" text-anchor="middle" class="text-sub" fill="#8b949e">Adjacency List O(V+E) | Kahn's Topo Sort | 3-Color DFS | Critical Path</text>
+
+  <!-- Arrow Graph Engine -> Reactive Scheduler -->
+  <line x1="450" y1="313" x2="450" y2="333" class="arrow" />
+
+  <!-- Reactive Scheduler -->
+  <rect x="210" y="335" width="480" height="48" class="box-sub" stroke="#3fb950" />
+  <text x="450" y="356" text-anchor="middle" class="text-title" fill="#3fb950">Reactive Scheduler</text>
+  <text x="450" y="373" text-anchor="middle" class="text-sub" fill="#8b949e">Ready Max-Heap | Worker Capacity Matcher | Lease TTL Manager</text>
+
+  <!-- Arrow Reactive Scheduler -> Persistence Layer -->
+  <line x1="450" y1="383" x2="450" y2="403" class="arrow" />
+
+  <!-- Persistence Layer -->
+  <rect x="210" y="405" width="480" height="48" class="box-sub" stroke="#a371f7" />
+  <text x="450" y="426" text-anchor="middle" class="text-title" fill="#a371f7">State &amp; Persistence Layer</text>
+  <text x="450" y="443" text-anchor="middle" class="text-sub" fill="#8b949e">SQLite (Standalone WAL) / PostgreSQL (Cluster Scale)</text>
+
+  <!-- Arrow Coordinator -> Workers -->
+  <line x1="450" y1="490" x2="450" y2="548" class="arrow" />
+  <text x="460" y="523" class="text-label" text-anchor="start">gRPC Bidirectional Stream (Register, Lease, Heartbeat, Complete)</text>
+
+  <!-- 3. Worker Pool Tier -->
+  <rect x="220" y="550" width="460" height="64" class="box" stroke="#2ea043" />
+  <text x="450" y="575" text-anchor="middle" class="text-title" fill="#2ea043">Distributed Worker Pool (Python 3.12 Runtime)</text>
+  <text x="450" y="596" text-anchor="middle" class="text-sub" fill="#8b949e">Subprocess Sandbox Isolation | Dynamic Heartbeats (5s) | Preemption Handler</text>
+</svg>

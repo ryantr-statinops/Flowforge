@@ -4,69 +4,9 @@
 
 Flowforge is structured into three decoupled tiers:
 
-```
-               [ User / Research Code (Python) ]
-                               |
-                               | Python SDK (@task, @workflow)
-                               v
-                     [ Workflow Compiler ]
-                               |
-                               | HTTP / gRPC Submission (DAG JSON Spec)
-                               v
-+-------------------------------------------------------------+
-|                      Go Coordinator                         |
-|                                                             |
-|  +-------------------------------------------------------+  |
-|  |                    Ingestion API                      |  |
-|  | - JSON Schema Validator  - Authentication Middleware  |  |
-|  +---------------------------+---------------------------+  |
-|                              |                              |
-|                              v                              |
-|  +-------------------------------------------------------+  |
-|  |                   In-Memory Graph                     |  |
-|  | - Adjacency List State     - Kahn's Algorithm / Cycle |  |
-|  | - Indegree Tracking Table  - Critical Path Computer   |  |
-|  +---------------------------+---------------------------+  |
-|                              |                              |
-|                              v                              |
-|  +-------------------------------------------------------+  |
-|  |                  Reactive Scheduler                   |  |
-|  | - Ready Queue (Max-Heap)   - Worker Resource Matcher  |  |
-|  | - Merkle Cache Evaluator   - Lease Lifecycle Manager  |  |
-|  +---------------------------+---------------------------+  |
-|                              |                              |
-|                              v                              |
-|  +-------------------------------------------------------+  |
-|  |                 State & Persistence                   |  |
-|  | - SQLite (Standalone)      - PostgreSQL (Distributed) |  |
-|  +-------------------------------------------------------+  |
-+------------------------------+------------------------------+
-                               |
-                               | gRPC Bidirectional Stream
-                               | (Register, Lease, Heartbeat, Complete)
-                               v
-        +----------------------------------------------+
-        |                Worker Nodes                  |
-        |                                              |
-        |  +----------------------------------------+  |
-        |  |            Worker Daemon               |  |
-        |  | - gRPC Client     - Heartbeat Agent    |  |
-        |  | - Resource Probe  - Task Sandbox Spawner| |
-        |  +--------------------+-------------------+  |
-        |                       |                      |
-        |                       v                      |
-        |  +----------------------------------------+  |
-        |  |          Task Execution Pool           |  |
-        |  |  [Subprocess 1]   [Subprocess 2]  ...  |  |
-        |  +--------------------+-------------------+  |
-        |                       |                      |
-        |                       v                      |
-        |  +----------------------------------------+  |
-        |  |            Artifact Mover              |  |
-        |  | - Local File Mount - S3/MinIO Streamer |  |
-        |  +----------------------------------------+  |
-        +----------------------------------------------+
-```
+![Flowforge System Components](../assets/system-components.svg)
+
+*(Source diagram available at [`docs/assets/system-components.drawio`](../assets/system-components.drawio))*
 
 ---
 
