@@ -11,10 +11,17 @@ The documentation suite is structured into two core domains:
 ```
 docs/
 ├── README.md                      # [You Are Here] Central Navigation Hub
-├── assets/                        # Architecture diagrams (SVG & draw.io)
-│   ├── architecture-dark.svg
-│   ├── architecture-light.svg
-│   └── architecture.drawio
+├── assets/                        # Architecture diagrams & Draw.io vector assets
+│   ├── README.md                  # Asset directory overview and SVG inventory
+│   ├── architecture.drawio        # High-level architecture source
+│   ├── architecture-dark.svg      # Theme-aware dark architecture vector
+│   ├── architecture-light.svg     # Theme-aware light architecture vector
+│   ├── system-components.svg      # Subsystem component flow
+│   ├── lifecycle-state-machines.svg # Workflow and task state machines
+│   ├── merkle-caching-flow.svg    # Merkle hash vector and cache flow
+│   ├── roadmap-phases.svg         # 5-phase execution roadmap pipeline
+│   ├── sequence-callflow.svg      # E2E 17-step runtime call trace
+│   └── container-network.svg      # Docker Compose network topology
 │
 ├── specs/                         # Core System Specifications & Contracts
 │   ├── README.md                  # Specifications overview and design invariants
