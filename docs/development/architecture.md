@@ -44,34 +44,9 @@ Flowforge/
 
 The following trace details the exact sequence of events when a workflow is submitted, scheduled, and executed:
 
-```
-[ Python Client ]          [ Go Coordinator ]           [ Distributed Worker ]
-       |                          |                              |
-       | 1. Submit DAG JSON Spec  |                              |
-       |------------------------->|                              |
-       |                          | 2. Parse & Validate Schema   |
-       |                          | 3. Build internal/graph      |
-       |                          | 4. Kahn's Topo Sort & DFS    |
-       |                          | 5. Compute Critical Path     |
-       |                          | 6. Compute Merkle Hashes     |
-       |                          | 7. Check Cache (Skip Hits)   |
-       |                          | 8. Enqueue Ready Max-Heap    |
-       |                          |                              |
-       |                          | 9. Push TaskLease via gRPC   |
-       |                          |----------------------------->|
-       |                          |                              | 10. Spawn Subprocess
-       |                          |                              | 11. Execute Task Logic
-       |                          | 12. Periodic Heartbeat (5s)  |
-       |                          |<-----------------------------|
-       |                          |                              | 13. Write Output Artifact
-       |                          | 14. Report Completion ACK    |
-       |                          |<-----------------------------|
-       |                          |                              |
-       |                          | 15. Decrement Indegrees O(1) |
-       |                          | 16. Push Newly Ready to Heap |
-       |                          | 17. Dispatch Next Task       |
-       |                          |----------------------------->|
-```
+![End-to-End Sequence Call Flow](../assets/sequence-callflow.svg)
+
+*(Source diagram available at [`docs/assets/sequence-callflow.drawio`](../assets/sequence-callflow.drawio))*
 
 ### Step Breakdown
 1. **Compilation (Python SDK):** `@workflow` collects all child `@task` nodes and parameters, compiling them into the canonical JSON DAG spec.
@@ -112,28 +87,9 @@ Flowforge coordinates high-frequency task state changes concurrently across goro
 
 Flowforge supports both bare-metal deployment and OCI container deployment managed via Docker Compose:
 
-```
-[Host / Developer Machine]
-       │
-       ├── :8080 (REST / Healthcheck)
-       │
-       ▼
-┌────────────────────────── docker-compose bridge network ──────────────────────────┐
-│                                                                                  │
-│   ┌───────────────────────────┐         gRPC :9090          ┌─────────────────┐  │
-│   │  flowforge-engine         │ ◄─────────────────────────► │ flowforge-worker│  │
-│   │  (Alpine Distroless OCI)  │                             │ (Python 3.12)   │  │
-│   └─────────────┬─────────────┘                             └─────────────────┘  │
-│                 │                                                                │
-│                 │ TCP :5432 (State sync)                                         │
-│                 ▼                                                                │
-│   ┌───────────────────────────┐                                                  │
-│   │  flowforge-postgres       │                                                  │
-│   │  (PostgreSQL 16 Alpine)   │                                                  │
-│   └───────────────────────────┘                                                  │
-│                                                                                  │
-└──────────────────────────────────────────────────────────────────────────────────┘
-```
+![Container Network Topology](../assets/container-network.svg)
+
+*(Source diagram available at [`docs/assets/container-network.drawio`](../assets/container-network.drawio))*
 
 * **Network isolation**: Workers interact with the Engine exclusively through an internal Docker bridge network on gRPC port `9090`.
 * **Zero Host Pollution**: All database states and artifacts are maintained in named Docker volumes (`postgres_data`).

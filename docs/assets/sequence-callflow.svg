@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 640" width="100%" height="100%">
+  <defs>
+    <style>
+      .text-actor { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; font-weight: bold; }
+      .text-msg { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 11px; fill: #8b949e; }
+      .text-action { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 11px; font-weight: bold; }
+      .box-actor { fill: none; stroke-width: 2; rx: 6; ry: 6; }
+      .box-action { fill: none; stroke-width: 1.5; rx: 4; ry: 4; }
+      .lifeline { stroke-width: 1.5; stroke-dasharray: 4 4; }
+      .arrow { stroke: #8b949e; stroke-width: 1.5; fill: none; marker-end: url(#arrowhead); }
+    </style>
+    <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#8b949e" />
+    </marker>
+  </defs>
+
+  <!-- Lifeline 1: Client -->
+  <rect x="50" y="20" width="180" height="40" class="box-actor" stroke="#58a6ff" />
+  <text x="140" y="45" text-anchor="middle" class="text-actor" fill="#58a6ff">Python Client SDK</text>
+  <line x1="140" y1="60" x2="140" y2="600" class="lifeline" stroke="#58a6ff" />
+
+  <!-- Lifeline 2: Coordinator -->
+  <rect x="360" y="20" width="180" height="40" class="box-actor" stroke="#d29922" />
+  <text x="450" y="45" text-anchor="middle" class="text-actor" fill="#d29922">Go Coordinator Engine</text>
+  <line x1="450" y1="60" x2="450" y2="600" class="lifeline" stroke="#d29922" />
+
+  <!-- Lifeline 3: Worker -->
+  <rect x="670" y="20" width="180" height="40" class="box-actor" stroke="#3fb950" />
+  <text x="760" y="45" text-anchor="middle" class="text-actor" fill="#3fb950">Distributed Python Worker</text>
+  <line x1="760" y1="60" x2="760" y2="600" class="lifeline" stroke="#3fb950" />
+
+  <!-- 1. Submit DAG -->
+  <line x1="140" y1="95" x2="442" y2="95" class="arrow" />
+  <text x="295" y="88" text-anchor="middle" class="text-msg">1. Submit DAG JSON Spec (POST /v1/workflows)</text>
+
+  <!-- 2-8. Coordinator Ingestion & Compute -->
+  <rect x="460" y="110" width="220" height="50" class="box-action" stroke="#d29922" />
+  <text x="470" y="128" class="text-action" fill="#d29922">2-8. Schedule &amp; Evaluate</text>
+  <text x="470" y="145" class="text-msg">&#x2022; Kahn's Topo &#x2022; Critical Path &#x2022; Merkle Cache</text>
+
+  <!-- 9. Push Lease via gRPC -->
+  <line x1="450" y1="180" x2="752" y2="180" class="arrow" />
+  <text x="600" y="173" text-anchor="middle" class="text-msg">9. Push TaskLease via gRPC Stream</text>
+
+  <!-- 10-11. Subprocess Execution -->
+  <rect x="770" y="195" width="120" height="45" class="box-action" stroke="#3fb950" />
+  <text x="780" y="213" class="text-action" fill="#3fb950">10-11. Executing</text>
+  <text x="780" y="228" class="text-msg">Subprocess Sandbox</text>
+
+  <!-- 12. Heartbeat -->
+  <line x1="760" y1="260" x2="458" y2="260" class="arrow" />
+  <text x="605" y="253" text-anchor="middle" class="text-msg">12. Heartbeat (Every 5s | Lease TTL 15s)</text>
+
+  <!-- 13. Write Artifact -->
+  <rect x="770" y="280" width="120" height="45" class="box-action" stroke="#3fb950" />
+  <text x="780" y="298" class="text-action" fill="#3fb950">13. Store Artifact</text>
+  <text x="780" y="313" class="text-msg">Compute Digest</text>
+
+  <!-- 14. Report Completion ACK -->
+  <line x1="760" y1="345" x2="458" y2="345" class="arrow" />
+  <text x="605" y="338" text-anchor="middle" class="text-msg">14. Report Completion ACK &amp; Output Hashes</text>
+
+  <!-- 15-16. Decrement Indegrees -->
+  <rect x="460" y="360" width="220" height="50" class="box-action" stroke="#d29922" />
+  <text x="470" y="378" class="text-action" fill="#d29922">15-16. Reactive Resolution</text>
+  <text x="470" y="395" class="text-msg">&#x2022; Indegrees -1 (O(1)) &#x2022; Push Ready Max-Heap</text>
+
+  <!-- 17. Next Lease Dispatch -->
+  <line x1="450" y1="430" x2="752" y2="430" class="arrow" />
+  <text x="600" y="423" text-anchor="middle" class="text-msg">17. Next Task Lease Dispatch (&lt; 10ms)</text>
+
+  <!-- Terminal Status to Client -->
+  <line x1="450" y1="480" x2="148" y2="480" class="arrow" stroke-dasharray="4 4" />
+  <text x="295" y="473" text-anchor="middle" class="text-msg">Workflow Terminal State (200 OK / SSE Stream)</text>
+</svg>

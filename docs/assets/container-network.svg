@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 400" width="100%" height="100%">
+  <defs>
+    <style>
+      .text-header { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; font-weight: bold; fill: #8b949e; }
+      .text-title { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; font-weight: bold; }
+      .text-sub { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 11px; fill: #8b949e; }
+      .text-edge { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 10px; font-weight: bold; fill: #8b949e; }
+      .box { fill: none; stroke-width: 2; rx: 6; ry: 6; }
+      .swimlane { fill: none; stroke: #30363d; stroke-width: 1.5; rx: 8; ry: 8; }
+      .arrow { stroke: #8b949e; stroke-width: 1.5; fill: none; marker-end: url(#arrowhead); }
+    </style>
+    <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#8b949e" />
+    </marker>
+  </defs>
+
+  <!-- Host Machine -->
+  <rect x="50" y="20" width="760" height="42" class="box" stroke="#8b949e" />
+  <text x="430" y="46" text-anchor="middle" class="text-title" fill="#8b949e">Host / Developer Machine</text>
+
+  <!-- Arrow Host to Engine -->
+  <line x1="200" y1="62" x2="200" y2="152" class="arrow" />
+  <text x="210" y="110" class="text-edge">:8080 (REST API / Health)</text>
+
+  <!-- Docker Bridge Network Container -->
+  <rect x="50" y="120" width="760" height="250" class="swimlane" />
+  <text x="70" y="144" class="text-header">Docker Compose Bridge Network</text>
+
+  <!-- Engine Container -->
+  <rect x="90" y="160" width="220" height="70" class="box" stroke="#d29922" />
+  <text x="200" y="186" text-anchor="middle" class="text-title" fill="#d29922">flowforge-engine</text>
+  <text x="200" y="205" text-anchor="middle" class="text-sub">Alpine Distroless (&lt; 25MB)</text>
+  <text x="200" y="221" text-anchor="middle" class="text-sub">:8080 REST | :9090 gRPC</text>
+
+  <!-- Postgres Container -->
+  <rect x="90" y="270" width="220" height="70" class="box" stroke="#58a6ff" />
+  <text x="200" y="296" text-anchor="middle" class="text-title" fill="#58a6ff">flowforge-postgres</text>
+  <text x="200" y="315" text-anchor="middle" class="text-sub">PostgreSQL 16 Alpine</text>
+  <text x="200" y="331" text-anchor="middle" class="text-sub">:5432 Internal Port</text>
+
+  <!-- Arrow Engine to Postgres -->
+  <line x1="200" y1="230" x2="200" y2="262" class="arrow" />
+  <text x="208" y="252" class="text-edge">TCP :5432</text>
+
+  <!-- Worker Container -->
+  <rect x="550" y="160" width="220" height="70" class="box" stroke="#3fb950" />
+  <text x="660" y="186" text-anchor="middle" class="text-title" fill="#3fb950">flowforge-worker</text>
+  <text x="660" y="205" text-anchor="middle" class="text-sub">Python 3.12 Runtime</text>
+  <text x="660" y="221" text-anchor="middle" class="text-sub">Auto-register via gRPC</text>
+
+  <!-- Arrow Engine <-> Worker -->
+  <line x1="310" y1="195" x2="542" y2="195" class="arrow" />
+  <text x="425" y="187" text-anchor="middle" class="text-edge">gRPC Bidirectional Stream (:9090)</text>
+</svg>

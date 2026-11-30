@@ -1,0 +1,48 @@
+<mxfile host="app.diagrams.net" agent="Flowforge" version="24.0.0">
+  <diagram id="container-network" name="Container Network Topology">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="900" pageHeight="500" background="none" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Host Machine Box -->
+        <mxCell id="host" value="Host / Developer Machine" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#888888;strokeWidth=1.5;fontColor=#888888;fontStyle=1;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="50" y="30" width="800" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- Docker Bridge Network Box -->
+        <mxCell id="bridge" value="Docker Compose Bridge Network (Isolated OCI Stack)" style="swimlane;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#555555;strokeWidth=2;fontColor=#888888;fontSize=13;fontStyle=1;startSize=26;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="50" y="110" width="800" height="280" as="geometry" />
+        </mxCell>
+
+        <!-- Engine Container -->
+        <mxCell id="c_engine" value="&lt;b&gt;flowforge-engine&lt;/b&gt;&lt;br&gt;Alpine Distroless OCI (&amp;lt; 25MB)&lt;br&gt;:8080 (REST) | :9090 (gRPC)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#F6B26B;strokeWidth=2;fontColor=#F6B26B;fontFamily=Helvetica;" vertex="1" parent="bridge">
+          <mxGeometry x="50" y="60" width="220" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- Postgres Container -->
+        <mxCell id="c_pg" value="&lt;b&gt;flowforge-postgres&lt;/b&gt;&lt;br&gt;PostgreSQL 16 Alpine&lt;br&gt;:5432 (State sync)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#4B9CD3;strokeWidth=2;fontColor=#4B9CD3;fontFamily=Helvetica;" vertex="1" parent="bridge">
+          <mxGeometry x="50" y="180" width="220" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- Worker Container -->
+        <mxCell id="c_worker" value="&lt;b&gt;flowforge-worker&lt;/b&gt;&lt;br&gt;Python 3.12 Runtime OCI&lt;br&gt;Auto-registration client" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#93C47D;strokeWidth=2;fontColor=#93C47D;fontFamily=Helvetica;" vertex="1" parent="bridge">
+          <mxGeometry x="510" y="60" width="220" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- Edges -->
+        <mxCell id="e_grpc" value="gRPC Bidirectional Stream (:9090)" style="edgeStyle=none;html=1;strokeColor=#888888;strokeWidth=1.5;fontColor=#888888;fontSize=11;" edge="1" parent="bridge" source="c_engine" target="c_worker">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_db" value="TCP :5432" style="edgeStyle=none;html=1;strokeColor=#888888;strokeWidth=1.5;fontColor=#888888;fontSize=11;" edge="1" parent="bridge" source="c_engine" target="c_pg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_host" value="HTTP :8080 (REST / Health)" style="edgeStyle=none;html=1;strokeColor=#888888;strokeWidth=1.5;fontColor=#888888;fontSize=11;" edge="1" parent="1" source="host" target="c_engine">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
