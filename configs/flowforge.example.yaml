@@ -1,0 +1,28 @@
+# Flowforge Server Configuration Template
+
+server:
+  http_port: 8080
+  grpc_port: 9090
+  read_timeout_sec: 10
+  write_timeout_sec: 10
+  log_level: "info" # debug, info, warn, error
+  log_format: "json" # json, text
+
+database:
+  driver: "sqlite" # sqlite, postgres
+  dsn: "file:flowforge.db?cache=shared&mode=rwc&_journal_mode=WAL"
+  # For Postgres: "postgres://flowforge:flowforge_password@localhost:5432/flowforge?sslmode=disable"
+  max_open_conns: 25
+  max_idle_conns: 10
+  conn_max_lifetime_min: 60
+
+scheduler:
+  lease_ttl_sec: 15
+  heartbeat_interval_sec: 5
+  max_retries_default: 3
+  cache_enabled: true
+  gc_interval_min: 30
+
+storage:
+  driver: "local" # local, s3
+  local_path: "./storage/artifacts"
