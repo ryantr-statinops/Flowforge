@@ -1,0 +1,32 @@
+# Build stage
+FROM golang:1.23-alpine AS builder
+
+RUN apk add --no-cache git ca-certificates tzdata
+
+WORKDIR /src
+
+COPY engine/go.mod engine/go.sum* ./
+RUN if [ -f go.mod ]; then go mod download; fi
+
+COPY engine/ ./
+
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
+    -trimpath \
+    -ldflags="-s -w -extldflags '-static'" \
+    -o /bin/flowforge-engine \
+    ./cmd/engine
+
+# Minimal runtime stage (<25MB)
+FROM alpine:3.20
+
+RUN apk add --no-cache ca-certificates tzdata
+
+WORKDIR /app
+
+COPY --from=builder /bin/flowforge-engine /app/flowforge-engine
+COPY configs/ /app/configs/
+
+EXPOSE 8080 9090
+
+ENTRYPOINT ["/app/flowforge-engine"]
+CMD ["--config", "/app/configs/flowforge.yaml"]
