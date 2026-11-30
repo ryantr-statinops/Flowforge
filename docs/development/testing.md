@@ -111,7 +111,24 @@ Integration tests simulate sudden worker terminations:
 
 ---
 
-## 6. Continuous Integration (CI) Checks
+## 6. Containerized End-to-End Testing
+
+For comprehensive regression testing in an isolated network replicating production conditions:
+
+```bash
+# 1. Spin up the test environment
+docker compose up -d --build
+
+# 2. Trigger end-to-end integration test runner inside worker container
+docker compose exec worker pytest /app/sdk/python/tests/e2e/
+
+# 3. Clean up test containers and ephemeral volumes
+docker compose down -v
+```
+
+---
+
+## 7. Continuous Integration (CI) Checks
 
 Run the full local verification script before submitting a pull request:
 
