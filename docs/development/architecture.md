@@ -105,3 +105,35 @@ Flowforge coordinates high-frequency task state changes concurrently across goro
 ### 3.2 Non-Blocking gRPC Streaming
 * Each registered worker maintains a private outbound Go channel (`chan *CoordinatorMessage`).
 * The scheduler drops leased assignments into the worker's channel. The gRPC stream handler goroutine reads from this channel and writes to the network, preventing slow network connections from stalling the central scheduler.
+
+---
+
+## 4. Deployment Topology & Container Architecture
+
+Flowforge supports both bare-metal deployment and OCI container deployment managed via Docker Compose:
+
+```
+[Host / Developer Machine]
+       │
+       ├── :8080 (REST / Healthcheck)
+       │
+       ▼
+┌────────────────────────── docker-compose bridge network ──────────────────────────┐
+│                                                                                  │
+│   ┌───────────────────────────┐         gRPC :9090          ┌─────────────────┐  │
+│   │  flowforge-engine         │ ◄─────────────────────────► │ flowforge-worker│  │
+│   │  (Alpine Distroless OCI)  │                             │ (Python 3.12)   │  │
+│   └─────────────┬─────────────┘                             └─────────────────┘  │
+│                 │                                                                │
+│                 │ TCP :5432 (State sync)                                         │
+│                 ▼                                                                │
+│   ┌───────────────────────────┐                                                  │
+│   │  flowforge-postgres       │                                                  │
+│   │  (PostgreSQL 16 Alpine)   │                                                  │
+│   └───────────────────────────┘                                                  │
+│                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────┘
+```
+
+* **Network isolation**: Workers interact with the Engine exclusively through an internal Docker bridge network on gRPC port `9090`.
+* **Zero Host Pollution**: All database states and artifacts are maintained in named Docker volumes (`postgres_data`).
