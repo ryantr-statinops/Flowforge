@@ -59,11 +59,13 @@ uv sync --extra dev
 ```
 
 ### 3.2 Optional Quantitative Dependencies
-To install Rust-backed data processing libraries (`polars`, `pyarrow`) for local quantitative research:
+To install Rust-backed data processing and quantitative libraries (`polars`, `pyarrow`, `duckdb`, `deltalake`, `numpy`, `scipy`, `ta-lib`, `vectorbt`, `quantstats`) for local quantitative research:
 
 ```bash
 uv sync --extra dev --extra quant
 ```
+
+> **Note (`ta-lib`):** `ta-lib` requires the underlying C library (`libta-lib`) at the OS level if a pre-built wheel is unavailable for your platform (e.g. install `ta-lib` via `brew install ta-lib` on macOS or build `ta-lib` C sources on Linux before running `uv sync --extra quant`).
 
 ---
 
