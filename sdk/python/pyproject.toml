@@ -35,6 +35,13 @@ dependencies = [
 quant = [
     "polars>=0.20.0",
     "pyarrow>=15.0.0",
+    "duckdb>=1.0.0",
+    "deltalake>=0.17.0",
+    "numpy>=1.26.0",
+    "scipy>=1.13.0",
+    "ta-lib>=0.4.28",
+    "vectorbt>=0.26.0",
+    "quantstats>=0.0.62",
 ]
 dev = [
     "pytest>=8.0.0",
