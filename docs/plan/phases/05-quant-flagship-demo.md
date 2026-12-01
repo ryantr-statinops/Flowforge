@@ -37,10 +37,11 @@ benchmarks/
 ## 3. Granular Task Checklist
 
 - [ ] **Task 5.1: Flagship Quantitative Research Pipeline (`pipeline.py`)**
-  - [ ] Implement data ingestion task fetching or generating OHLCV time series.
-  - [ ] Implement parallel feature engineering tasks (RSI, Moving Averages, Volatility).
-  - [ ] Implement matrix backtesting tasks evaluating parameter combinations.
-  - [ ] Implement report assembly task producing performance charts and metrics.
+  - [ ] Implement data ingestion task fetching or generating OHLCV time series (`polars`, `duckdb`, `deltalake`).
+  - [ ] Implement parallel feature engineering tasks (RSI, Moving Averages, Volatility via `ta-lib`, `numpy`, `scipy`).
+  - [ ] Implement matrix backtesting tasks evaluating parameter combinations (`vectorbt`).
+  - [ ] Implement report assembly task producing performance charts and metrics (`quantstats`).
+  - [ ] Update `deployments/docker/Dockerfile.worker` to install OS-level `libta-lib` and sync the `quant` extra.
 
 - [ ] **Task 5.2: Automated Airflow Benchmark Suite (`run_benchmarks.sh`)**
   - [ ] Implement identical 50-task and 100-task workflows in Apache Airflow and Flowforge.
