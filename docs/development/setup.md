@@ -46,30 +46,23 @@ export PATH=$PATH:$(go env GOPATH)/bin
 
 ## 3. Python SDK Environment Setup
 
-Flowforge recommends managing the Python environment using `venv` or `uv`.
+Flowforge standardizes on **`uv`** (Rust-based Python package and environment manager) for ultra-fast dependency resolution.
 
-### 3.1 Create Virtual Environment
+### 3.1 Install `uv` & Sync Environment
 ```bash
-# Navigate to repository root
-cd Flowforge
+# Install uv (if not already installed)
+curl -LsSf https://astral.sh/uv/install.sh | sh
 
-# Create a virtual environment
-python3 -m venv .venv
-source .venv/bin/activate
-
-# Upgrade pip and packaging tools
-pip install --upgrade pip setuptools wheel
+# Navigate to Python SDK directory and sync all dev dependencies
+cd Flowforge/sdk/python
+uv sync --extra dev
 ```
 
-### 3.2 Install SDK and Development Dependencies
-Install the `flowforge` Python SDK in editable mode along with testing, linting, and formatting tools:
+### 3.2 Optional Quantitative Dependencies
+To install Rust-backed data processing libraries (`polars`, `pyarrow`) for local quantitative research:
 
 ```bash
-# Install in editable mode with development extras
-pip install -e "./sdk/python[dev]"
-
-# Install linting and formatting toolchains
-pip install ruff mypy grpcio-tools pytest pytest-asyncio pytest-cov
+uv sync --extra dev --extra quant
 ```
 
 ---

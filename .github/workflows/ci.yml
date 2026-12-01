@@ -42,6 +42,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v3
+        with:
+          enable-cache: true
+
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
@@ -49,8 +54,7 @@ jobs:
 
       - name: Install Linting & Test Dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install ruff mypy pytest pytest-cov
+          uv pip install --system ruff mypy pytest pytest-cov
 
       - name: Run Ruff Linter and Formatter Check
         run: |
