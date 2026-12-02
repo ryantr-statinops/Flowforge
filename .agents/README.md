@@ -10,6 +10,7 @@ This directory stores project-specific instructions, rules, skills, and executio
 ├── rules/                       # Mandatory project constraints loaded by agents
 │   └── security.md              # Secret handling, sandbox isolation, and gate integrity
 ├── skills/                      # Domain-specific procedures loaded on demand
+│   ├── commit-workflow/         # Small-commit planning, staging, and CI verification
 │   ├── docker-workflow/         # Container builds, local compose, E2E, and failover tests
 │   ├── docs-sync/               # Documentation standards and Draw.io transparent SVGs
 │   ├── go-graph-dsa/            # Zero-allocation Go graph core and benchmark gates
@@ -28,6 +29,7 @@ This directory stores project-specific instructions, rules, skills, and executio
 
 | Skill | Activation Scope |
 |---|---|
+| [`commit-workflow`](skills/commit-workflow/SKILL.md) | All repository implementation plans, commits, pushes, and CI checks |
 | [`go-graph-dsa`](skills/go-graph-dsa/SKILL.md) | `engine/internal/graph/`, `engine/internal/scheduler/` |
 | [`python-sdk-uv`](skills/python-sdk-uv/SKILL.md) | `sdk/python/`, quantitative research pipelines |
 | [`proto-grpc-sync`](skills/proto-grpc-sync/SKILL.md) | `proto/`, `engine/api/proto/`, gRPC stubs |
