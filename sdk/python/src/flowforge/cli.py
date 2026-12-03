@@ -10,6 +10,7 @@ from typing import Any
 
 from flowforge.client import FlowforgeClient
 from flowforge.decorators import WorkflowWrapper
+from flowforge.worker import FlowforgeWorker
 
 
 def _load_workflow(target: str) -> WorkflowWrapper[..., Any]:
@@ -45,6 +46,10 @@ def main(argv: list[str] | None = None) -> int:
     can_p = sub.add_parser("cancel", help="Cancel a running workflow")
     can_p.add_argument("workflow_id", help="Workflow run ID")
 
+    wrk_p = sub.add_parser("worker", help="Start a distributed Python gRPC worker")
+    wrk_p.add_argument("--coordinator", default="localhost:9090", help="Coordinator gRPC address")
+    wrk_p.add_argument("--cpus", type=int, default=None, help="Advertised CPU cores")
+
     args = parser.parse_args(argv)
 
     if args.command == "run":
@@ -54,6 +59,11 @@ def main(argv: list[str] | None = None) -> int:
             kwargs["partition_key"] = args.partition
         output = wf.run(**kwargs)
         print(json.dumps({"status": "COMPLETED", "result": output}, default=str))
+        return 0
+
+    if args.command == "worker":
+        worker = FlowforgeWorker(coordinator_addr=args.coordinator, cpu_cores=args.cpus)
+        worker.run_forever()
         return 0
 
     with FlowforgeClient() as client:

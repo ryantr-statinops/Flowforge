@@ -1,0 +1,176 @@
+"""Bidirectional gRPC worker agent connecting to the Go Coordinator."""
+
+from __future__ import annotations
+
+import importlib
+import os
+import queue
+import socket
+import threading
+import time
+import uuid
+from collections.abc import Callable, Iterator
+from typing import Any
+
+import grpc  # type: ignore[import-untyped]
+import orjson
+
+from flowforge.exceptions import QualityGateError
+
+
+def _json_serialize(payload: dict[str, Any]) -> bytes:
+    return orjson.dumps(payload)
+
+
+def _json_deserialize(raw: bytes) -> dict[str, Any]:
+    data: dict[str, Any] = orjson.loads(raw)
+    return data
+
+
+def _resolve_entrypoint(entrypoint: str) -> Callable[..., Any]:
+    if ":" not in entrypoint:
+        raise ValueError(f"Invalid entrypoint '{entrypoint}', expected 'module:func'")
+    mod_name, attr_path = entrypoint.split(":", 1)
+    obj: Any = importlib.import_module(mod_name)
+    for part in attr_path.split("."):
+        obj = getattr(obj, part)
+    if not callable(obj):
+        raise TypeError(f"Entrypoint '{entrypoint}' is not callable")
+    return obj  # type: ignore[no-any-return]
+
+
+class FlowforgeWorker:
+    """Stateless Python execution worker communicating via persistent gRPC streams."""
+
+    def __init__(
+        self,
+        *,
+        coordinator_addr: str = "localhost:9090",
+        worker_id: str | None = None,
+        cpu_cores: int | None = None,
+        memory_mb: int = 4096,
+    ) -> None:
+        self.coordinator_addr = coordinator_addr
+        self.worker_id = worker_id or f"worker_{uuid.uuid4().hex[:8]}"
+        self.cpu_cores = cpu_cores or (os.cpu_count() or 2)
+        self.memory_mb = memory_mb
+        self._stop_event = threading.Event()
+        self._outbound: queue.Queue[dict[str, Any] | None] = queue.Queue()
+
+    def stop(self) -> None:
+        """Signal the worker loop to exit gracefully."""
+        self._stop_event.set()
+        self._outbound.put(None)
+
+    def run_forever(self) -> None:
+        """Register with the Coordinator and process leased tasks until stopped."""
+        channel = grpc.insecure_channel(self.coordinator_addr)
+        try:
+            register_rpc = channel.unary_unary(
+                "/flowforge.v1.ExecutionService/RegisterWorker",
+                request_serializer=_json_serialize,
+                response_deserializer=_json_deserialize,
+            )
+            reg_resp: dict[str, Any] = register_rpc(
+                {
+                    "worker_id": self.worker_id,
+                    "hostname": socket.gethostname(),
+                    "total_cpu_cores": self.cpu_cores,
+                    "total_memory_mb": self.memory_mb,
+                    "gpu_available": False,
+                    "version": "0.1.0",
+                }
+            )
+            if not reg_resp.get("accepted"):
+                raise RuntimeError(f"Worker registration rejected: {reg_resp.get('reject_reason')}")
+
+            heartbeat_sec = max(1.0, float(reg_resp.get("heartbeat_interval_ms", 5000)) / 1000.0)
+            self._outbound.put({"worker_id": self.worker_id})
+
+            hb_thread = threading.Thread(
+                target=self._heartbeat_loop, args=(heartbeat_sec,), daemon=True
+            )
+            hb_thread.start()
+
+            session_rpc = channel.stream_stream(
+                "/flowforge.v1.ExecutionService/EstablishSession",
+                request_serializer=_json_serialize,
+                response_deserializer=_json_deserialize,
+            )
+
+            responses = session_rpc(self._outbound_iter())
+            for msg in responses:
+                if self._stop_event.is_set():
+                    break
+                lease = msg.get("lease")
+                if isinstance(lease, dict):
+                    self._execute_lease(lease)
+        finally:
+            self._stop_event.set()
+            channel.close()
+
+    def _outbound_iter(self) -> Iterator[dict[str, Any]]:
+        while not self._stop_event.is_set():
+            item = self._outbound.get()
+            if item is None:
+                break
+            yield item
+
+    def _heartbeat_loop(self, interval_sec: float) -> None:
+        while not self._stop_event.wait(interval_sec):
+            self._outbound.put(
+                {
+                    "worker_id": self.worker_id,
+                    "heartbeat": {
+                        "timestamp_unix_ms": int(time.time() * 1000),
+                        "active_tasks": 0,
+                        "available_cpu_cores": self.cpu_cores,
+                        "available_memory_mb": self.memory_mb,
+                    },
+                }
+            )
+
+    def _execute_lease(self, lease: dict[str, Any]) -> None:
+        lease_id = str(lease["lease_id"])
+        task_id = str(lease["task_id"])
+        entrypoint = str(lease["entrypoint"])
+        params_raw = str(lease.get("params_json") or "{}")
+        start_ns = time.perf_counter_ns()
+
+        try:
+            fn = _resolve_entrypoint(entrypoint)
+            params: dict[str, Any] = orjson.loads(params_raw) if params_raw else {}
+            result = fn(**params)
+            elapsed_ms = (time.perf_counter_ns() - start_ns) // 1_000_000
+            out_artifacts: dict[str, str] = {}
+            if isinstance(result, str):
+                out_artifacts["return"] = result
+            elif result is not None:
+                out_artifacts["return_json"] = orjson.dumps(result).decode("utf-8")
+
+            self._outbound.put(
+                {
+                    "worker_id": self.worker_id,
+                    "completion": {
+                        "lease_id": lease_id,
+                        "task_id": task_id,
+                        "status": "SUCCESS",
+                        "execution_time_ms": elapsed_ms,
+                        "output_artifacts": out_artifacts,
+                    },
+                }
+            )
+        except (QualityGateError, Exception) as exc:
+            elapsed_ms = (time.perf_counter_ns() - start_ns) // 1_000_000
+            self._outbound.put(
+                {
+                    "worker_id": self.worker_id,
+                    "completion": {
+                        "lease_id": lease_id,
+                        "task_id": task_id,
+                        "status": "FAILED",
+                        "error_message": str(exc),
+                        "execution_time_ms": elapsed_ms,
+                    },
+                }
+            )
