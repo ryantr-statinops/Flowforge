@@ -21,18 +21,19 @@ jobs:
           cache: true
 
       - name: Go Format and Lint Check
+        if: hashFiles('engine/**/*.go') != ''
         uses: golangci/golangci-lint-action@v6
         with:
           version: v1.60
-          args: --timeout=5m
-        continue-on-error: true
+          working-directory: engine
+          args: --config=../.golangci.yml --timeout=5m
 
       - name: Run Go Tests with Race Detector
         run: |
-          if [ -f engine/go.mod ]; then
+          if [ -n "$(find engine -name '*.go' 2>/dev/null)" ]; then
             cd engine && go test -v -race -coverprofile=coverage.out ./...
           else
-            echo "No engine/go.mod yet, skipping test."
+            echo "No Go source files yet, skipping test."
           fi
 
   sdk-check:
@@ -65,12 +66,16 @@ jobs:
 
       - name: Run Mypy Type Checker
         run: |
-          if [ -d "sdk/python" ]; then
-            mypy --config-file sdk/python/pyproject.toml sdk/python/ || true
+          if [ -d "sdk/python/src" ]; then
+            mypy --config-file sdk/python/pyproject.toml sdk/python/src
+          else
+            echo "No sdk/python/src yet, skipping mypy."
           fi
 
       - name: Run Pytest
         run: |
           if [ -d "sdk/python/tests" ]; then
-            pytest sdk/python/tests
+            cd sdk/python && uv sync --extra dev && uv run pytest tests
+          else
+            echo "No sdk/python/tests yet, skipping pytest."
           fi
