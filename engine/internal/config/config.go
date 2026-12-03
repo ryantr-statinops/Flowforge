@@ -1,0 +1,49 @@
+package config
+
+import (
+	"os"
+	"strconv"
+	"time"
+)
+
+// Config holds runtime configuration for the Flowforge Coordinator.
+type Config struct {
+	HTTPAddr          string
+	GRPCAddr          string
+	AuthToken         string
+	DBDriver          string
+	DBDSN             string
+	ArtifactDir       string
+	LeaseTTL          time.Duration
+	HeartbeatInterval time.Duration
+}
+
+// LoadFromEnv constructs Config from environment variables with zero-bloat defaults.
+func LoadFromEnv() Config {
+	return Config{
+		HTTPAddr:          envOr("FLOWFORGE_HTTP_ADDR", ":8080"),
+		GRPCAddr:          envOr("FLOWFORGE_GRPC_ADDR", ":9090"),
+		AuthToken:         os.Getenv("FLOWFORGE_AUTH_TOKEN"),
+		DBDriver:          envOr("FLOWFORGE_DB_DRIVER", "sqlite"),
+		DBDSN:             envOr("FLOWFORGE_DB_DSN", "flowforge.db"),
+		ArtifactDir:       envOr("FLOWFORGE_ARTIFACT_DIR", ".flowforge/artifacts"),
+		LeaseTTL:          time.Duration(envIntOr("FLOWFORGE_LEASE_TTL_MS", 15000)) * time.Millisecond,
+		HeartbeatInterval: time.Duration(envIntOr("FLOWFORGE_HEARTBEAT_MS", 5000)) * time.Millisecond,
+	}
+}
+
+func envOr(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func envIntOr(key string, fallback int) int {
+	if v := os.Getenv(key); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return fallback
+}
