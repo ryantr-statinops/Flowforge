@@ -34,6 +34,9 @@ dependencies = [
     "httpx>=0.27.0",
 ]
 
+[project.scripts]
+flowforge = "flowforge.cli:main"
+
 [project.optional-dependencies]
 quant = [
     "polars>=0.20.0",

@@ -1,0 +1,80 @@
+"""Command-line interface for running, submitting, and inspecting Flowforge workflows."""
+
+from __future__ import annotations
+
+import argparse
+import importlib
+import json
+import sys
+from typing import Any
+
+from flowforge.client import FlowforgeClient
+from flowforge.decorators import WorkflowWrapper
+
+
+def _load_workflow(target: str) -> WorkflowWrapper[..., Any]:
+    if ":" not in target:
+        raise ValueError(f"Expected '<module>:<workflow_name>', got '{target}'")
+    module_name, attr_name = target.split(":", 1)
+    module = importlib.import_module(module_name)
+    wf = getattr(module, attr_name)
+    if not isinstance(wf, WorkflowWrapper):
+        raise TypeError(f"'{target}' is not a @workflow-decorated callable")
+    return wf
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Entrypoint for the `flowforge` CLI."""
+    parser = argparse.ArgumentParser(prog="flowforge", description="Flowforge OSS CLI")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    run_p = sub.add_parser("run", help="Run a workflow locally in-process")
+    run_p.add_argument("target", help="Workflow target in '<module>:<attr>' format")
+    run_p.add_argument("--partition", default=None, help="Optional partition key")
+
+    sub_p = sub.add_parser("submit", help="Compile and submit a workflow to Coordinator")
+    sub_p.add_argument("target", help="Workflow target in '<module>:<attr>' format")
+    sub_p.add_argument("--partition", default=None, help="Optional partition key")
+
+    st_p = sub.add_parser("status", help="Inspect workflow execution status")
+    st_p.add_argument("workflow_id", help="Workflow run ID")
+
+    lin_p = sub.add_parser("lineage", help="Export Merkle artifact lineage")
+    lin_p.add_argument("workflow_id", help="Workflow run ID")
+
+    can_p = sub.add_parser("cancel", help="Cancel a running workflow")
+    can_p.add_argument("workflow_id", help="Workflow run ID")
+
+    args = parser.parse_args(argv)
+
+    if args.command == "run":
+        wf = _load_workflow(args.target)
+        kwargs: dict[str, Any] = {}
+        if args.partition is not None:
+            kwargs["partition_key"] = args.partition
+        output = wf.run(**kwargs)
+        print(json.dumps({"status": "COMPLETED", "result": output}, default=str))
+        return 0
+
+    with FlowforgeClient() as client:
+        if args.command == "submit":
+            wf = _load_workflow(args.target)
+            kwargs = {"partition_key": args.partition} if args.partition is not None else {}
+            spec = wf.compile(**kwargs)
+            res = client.submit_workflow(spec)
+        elif args.command == "status":
+            res = client.get_workflow(args.workflow_id)
+        elif args.command == "lineage":
+            res = client.get_lineage(args.workflow_id)
+        elif args.command == "cancel":
+            res = client.cancel_workflow(args.workflow_id)
+        else:
+            parser.print_help()
+            return 1
+
+    print(json.dumps(res, indent=2, default=str))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
