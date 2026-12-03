@@ -82,6 +82,7 @@ message TaskLeaseAssignment {
   string params_json = 5;
   int64 lease_expiration_unix_ms = 6;
   map<string, string> input_artifacts = 7; // Artifact name -> storage path / hash
+  string partition_key = 8; // Optional partition slice (e.g., business_date=2026-12-01)
 }
 
 message TaskCompletionReport {
@@ -121,3 +122,13 @@ Flowforge supports two primary deployment topologies:
    * Workers deployed as horizontal OCI containers running Python 3.12 with pre-packaged scientific libraries.
    * Persistence backed by a managed PostgreSQL instance or containerized database.
    * Coordinator and workers communicate across an internal container network via gRPC streams on port `9090`.
+
+---
+
+## 6. OSS Extension Interfaces
+
+To keep the OSS core minimal while allowing clean future extensions, the Go Coordinator isolates cross-cutting concerns behind explicit interfaces:
+
+* **`AuthProvider`:** Defaults to static token authentication in trusted VPC/local deployments.
+* **`AuditLogger`:** Defaults to structured JSON logs; extensible for immutable audit sinks.
+* **`ArtifactStore`:** Abstracts local filesystem and S3/MinIO object storage behind a single content-addressed interface.

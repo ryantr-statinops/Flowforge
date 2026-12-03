@@ -10,6 +10,7 @@ CREATE TABLE workflows (
     workflow_id VARCHAR(64) PRIMARY KEY,
     name VARCHAR(128) NOT NULL,
     version VARCHAR(32) NOT NULL,
+    partition_key VARCHAR(128), -- Optional slice key (e.g., business_date=2026-12-01)
     status VARCHAR(32) NOT NULL DEFAULT 'SUBMITTED', -- SUBMITTED, RUNNING, COMPLETED, FAILED, CANCELLED
     concurrency_limit INT NOT NULL DEFAULT 32,
     raw_spec_json TEXT NOT NULL,
@@ -20,6 +21,7 @@ CREATE TABLE workflows (
 );
 
 CREATE INDEX idx_workflows_status ON workflows(status);
+CREATE INDEX idx_workflows_partition ON workflows(name, partition_key);
 
 -- Tasks table: Represents individual task nodes within a workflow run
 CREATE TABLE tasks (
