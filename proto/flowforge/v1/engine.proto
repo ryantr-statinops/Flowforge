@@ -1,0 +1,119 @@
+syntax = "proto3";
+
+package flowforge.v1;
+
+option go_package = "github.com/ryantr-statinops/Flowforge/engine/internal/pb/flowforge/v1;flowforgev1";
+
+// ExecutionService manages worker registration, bidirectional task lease streaming,
+// heartbeats, and log streaming between the Go Coordinator and Python Workers.
+service ExecutionService {
+  // RegisterWorker advertises worker capacity (CPU, RAM, GPU, tags) to the Coordinator.
+  rpc RegisterWorker(WorkerRegistrationRequest) returns (WorkerRegistrationResponse);
+
+  // EstablishSession maintains a persistent bidirectional stream for heartbeats,
+  // task lease assignments, progress updates, cancellations, and completion reports.
+  rpc EstablishSession(stream WorkerMessage) returns (stream CoordinatorMessage);
+
+  // StreamTaskLogs streams stdout/stderr chunks from active task executions.
+  rpc StreamTaskLogs(stream TaskLogChunk) returns (LogAck);
+}
+
+message WorkerRegistrationRequest {
+  string worker_id = 1;
+  string hostname = 2;
+  int32 total_cpu_cores = 3;
+  int64 total_memory_mb = 4;
+  bool gpu_available = 5;
+  repeated string tags = 6;
+  string version = 7;
+}
+
+message WorkerRegistrationResponse {
+  bool accepted = 1;
+  int32 heartbeat_interval_ms = 2;
+  int32 lease_ttl_ms = 3;
+  string reject_reason = 4;
+}
+
+message WorkerMessage {
+  string worker_id = 10;
+  oneof payload {
+    Heartbeat heartbeat = 1;
+    TaskLeaseAck lease_ack = 2;
+    TaskProgressUpdate progress = 3;
+    TaskCompletionReport completion = 4;
+  }
+}
+
+message CoordinatorMessage {
+  oneof payload {
+    TaskLeaseAssignment lease = 1;
+    TaskCancellationOrder cancel = 2;
+    HeartbeatAck heartbeat_ack = 3;
+  }
+}
+
+message Heartbeat {
+  int64 timestamp_unix_ms = 1;
+  int32 active_tasks = 2;
+  int32 available_cpu_cores = 3;
+  int64 available_memory_mb = 4;
+}
+
+message HeartbeatAck {
+  int64 server_time_unix_ms = 1;
+}
+
+message TaskLeaseAssignment {
+  string lease_id = 1;
+  string workflow_id = 2;
+  string task_id = 3;
+  string entrypoint = 4;
+  string params_json = 5;
+  int64 lease_expiration_unix_ms = 6;
+  map<string, string> input_artifacts = 7;
+  string partition_key = 8;
+}
+
+message TaskLeaseAck {
+  string lease_id = 1;
+  string task_id = 2;
+  bool accepted = 3;
+  string reject_reason = 4;
+}
+
+message TaskProgressUpdate {
+  string lease_id = 1;
+  string task_id = 2;
+  int32 percent_complete = 3;
+  string message = 4;
+}
+
+message TaskCancellationOrder {
+  string lease_id = 1;
+  string task_id = 2;
+  string reason = 3;
+}
+
+message TaskCompletionReport {
+  string lease_id = 1;
+  string task_id = 2;
+  string status = 3; // "SUCCESS", "FAILED", or "PREEMPTED"
+  string error_message = 4;
+  int64 execution_time_ms = 5;
+  map<string, string> output_artifacts = 6;
+}
+
+message TaskLogChunk {
+  string workflow_id = 1;
+  string task_id = 2;
+  string lease_id = 3;
+  int64 timestamp_unix_ms = 4;
+  string stream = 5; // "stdout" or "stderr"
+  bytes data = 6;
+}
+
+message LogAck {
+  bool ok = 1;
+  int64 chunks_received = 2;
+}

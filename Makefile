@@ -1,4 +1,4 @@
-.PHONY: help setup lint test test-race test-bench build docker-build docker-up docker-down clean
+.PHONY: help setup proto lint test test-race test-bench build docker-build docker-up docker-down clean
 
 SHELL := /bin/bash
 GO_FILES := $(shell find engine -name '*.go' 2>/dev/null)
@@ -15,6 +15,19 @@ setup: ## Install local dependencies and tooling
 	@which go > /dev/null || (echo "Go is not installed. Please install Go 1.23+"; exit 1)
 	@which uv > /dev/null || (echo "uv is not installed. Install via: curl -LsSf https://astral.sh/uv/install.sh | sh"; exit 1)
 	@if [ -d "sdk/python" ]; then cd sdk/python && uv sync --extra dev; fi
+
+proto: ## Generate Go and Python gRPC/Protobuf bindings
+	@echo "==> Generating Go and Python protobuf bindings..."
+	@which protoc > /dev/null || (echo "protoc is not installed"; exit 1)
+	@mkdir -p engine/internal/pb sdk/python/src/flowforge/proto
+	@protoc -I proto \
+		--go_out=engine/internal/pb --go_opt=paths=source_relative \
+		--go-grpc_out=engine/internal/pb --go-grpc_opt=paths=source_relative \
+		proto/flowforge/v1/*.proto
+	@cd sdk/python && uv run python -m grpc_tools.protoc -I ../../proto \
+		--python_out=src/flowforge/proto \
+		--grpc_python_out=src/flowforge/proto \
+		../../proto/flowforge/v1/*.proto
 
 lint: ## Run linters on Go and Python code
 	@echo "==> Running linters..."
