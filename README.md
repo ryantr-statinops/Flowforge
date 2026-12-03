@@ -27,7 +27,7 @@ Modern data engineering and quantitative research workflows suffer from two fund
 * **Single-Binary Zero-Bloat Control Plane:** The coordinator runs as a single compiled Go binary consuming under **50 MB of RAM**, eliminating Redis, Celery, and daemon bloat.
 * **Content-Addressed Smart Caching (Bazel-style for Data):** Tasks compute deterministic Merkle hashes from `(Code AST + Parameters + Upstream Artifact Hashes)`. Unchanged computation nodes are skipped instantly, reusing pre-existing artifacts.
 * **Critical-Path-First Scheduling:** Built-in graph algorithms calculate the DAG's critical path (longest execution path) to prioritize worker allocation for bottleneck tasks, minimizing total pipeline wall-clock time (*Makespan*).
-* **Pythonic Ergonomics, Native Concurrency:** Define workflows cleanly in Python using decorators (`@task`, `@workflow`), while leaving execution and state management to the high-performance Go runtime.
+* **Pythonic Ergonomics, Native Concurrency:** Define workflows cleanly in Python using decorators (`@task`, `@workflow`), with built-in support for `Partition` backfills, fail-fast `@quality_gate` checks, and Rust-backed columnar data tools (`Polars`, `DuckDB`, `Delta Lake`).
 
 ---
 

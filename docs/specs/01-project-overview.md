@@ -46,7 +46,7 @@ In conventional workflow engines (e.g., Apache Airflow):
 
 ### 4.1 Target Personas
 * **Quantitative Researchers & Algorithmic Traders:** Requiring rapid multi-factor backtesting, parameter optimization sweeps, and deterministic data lineage.
-* **Data Engineers & ML Infrastructure Engineers:** Building high-throughput, fine-grained ETL pipelines where scheduling latency dominates task execution time.
+* **Financial Data Engineers & ML Infrastructure Engineers:** Building high-throughput, fine-grained ETL/ELT pipelines (Polars, DuckDB, Delta Lake) with partition-aware backfills and fail-fast data quality gates where scheduling latency dominates task execution time.
 * **High-Velocity Lean Teams:** Organizations that want distributed execution across 2 to 20 nodes without the operational tax of Kubernetes operators, Redis clusters, or Celery configurations.
 
 ### 4.2 Ideal Workload Characteristics
