@@ -36,8 +36,8 @@ htmlcov/
 *.db-journal
 *.db-wal
 *.db-shm
-data/
-storage/
+/data/
+/storage/
 tmp/
 
 # Logs and debug files
