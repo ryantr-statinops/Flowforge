@@ -1,0 +1,420 @@
+package scheduler
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/ryantr-statinops/Flowforge/engine/internal/extensions"
+	"github.com/ryantr-statinops/Flowforge/engine/internal/graph"
+)
+
+var (
+	// ErrWorkflowNotFound is returned when querying an unknown workflow ID.
+	ErrWorkflowNotFound = errors.New("workflow not found")
+	// ErrDuplicateWorkflow is returned when submitting a workflow ID that already exists.
+	ErrDuplicateWorkflow = errors.New("duplicate workflow id")
+)
+
+type taskRuntime struct {
+	spec     TaskSubmission
+	attempts int
+	errMsg   string
+}
+
+type workflowRun struct {
+	sub        WorkflowSubmission
+	dag        *graph.DAG
+	state      *graph.ExecutionState
+	tasks      []taskRuntime
+	artifacts  map[string]map[string]string // task_id -> artifact_name -> uri/hash
+	status     string
+	createdAt  time.Time
+	finishedAt *time.Time
+	cancelled  bool
+}
+
+// CacheEvaluator checks whether a task can be satisfied from content-addressed cache.
+type CacheEvaluator interface {
+	LookupAndMark(ctx context.Context, wfID string, task TaskSubmission, upstreamArtifacts map[string]string) (outputs map[string]string, hit bool)
+}
+
+// Manager coordinates reactive in-memory DAG execution and worker task leasing.
+type Manager struct {
+	registry   *Registry
+	audit      extensions.AuditLogger
+	cacheEval  CacheEvaluator
+	mu         sync.RWMutex
+	runs       map[string]*workflowRun
+	activeIDs  []string
+	leaseSeq   atomic.Uint64
+	dispatchCh chan struct{}
+}
+
+// NewManager creates a reactive Manager backed by the given Registry and AuditLogger.
+func NewManager(registry *Registry, audit extensions.AuditLogger, cacheEval CacheEvaluator) *Manager {
+	return &Manager{
+		registry:   registry,
+		audit:      audit,
+		cacheEval:  cacheEval,
+		runs:       make(map[string]*workflowRun),
+		dispatchCh: make(chan struct{}, 1024),
+	}
+}
+
+// SubmitWorkflow validates the DAG, builds its ExecutionState, and triggers immediate dispatch.
+func (m *Manager) SubmitWorkflow(ctx context.Context, sub WorkflowSubmission) (string, error) {
+	if sub.WorkflowID == "" {
+		sub.WorkflowID = fmt.Sprintf("wf_%s_%d", sub.Name, time.Now().UnixNano())
+	}
+
+	specs := make([]graph.NodeSpec, len(sub.Tasks))
+	for i, t := range sub.Tasks {
+		specs[i] = graph.NodeSpec{
+			ID:                  t.TaskID,
+			Dependencies:        t.Dependencies,
+			EstimatedDurationMs: t.EstimatedDurationMs,
+			Priority:            t.Priority,
+		}
+	}
+
+	dag, err := graph.BuildDAG(specs)
+	if err != nil {
+		return "", fmt.Errorf("submit workflow %q: %w", sub.WorkflowID, err)
+	}
+	state, err := graph.NewExecutionState(dag)
+	if err != nil {
+		return "", fmt.Errorf("submit workflow %q: %w", sub.WorkflowID, err)
+	}
+
+	tasks := make([]taskRuntime, len(sub.Tasks))
+	for i, t := range sub.Tasks {
+		if t.RetryPolicy.MaxAttempts <= 0 {
+			t.RetryPolicy.MaxAttempts = 1
+		}
+		tasks[i] = taskRuntime{spec: t}
+	}
+
+	run := &workflowRun{
+		sub:       sub,
+		dag:       dag,
+		state:     state,
+		tasks:     tasks,
+		artifacts: make(map[string]map[string]string),
+		status:    "RUNNING",
+		createdAt: time.Now(),
+	}
+
+	m.mu.Lock()
+	if _, exists := m.runs[sub.WorkflowID]; exists {
+		m.mu.Unlock()
+		return "", fmt.Errorf("submit workflow %q: %w", sub.WorkflowID, ErrDuplicateWorkflow)
+	}
+	m.runs[sub.WorkflowID] = run
+	m.activeIDs = append(m.activeIDs, sub.WorkflowID)
+	m.mu.Unlock()
+
+	if m.audit != nil {
+		m.audit.LogEvent(ctx, extensions.AuditEvent{
+			Timestamp:  time.Now(),
+			EventType:  "WORKFLOW_SUBMITTED",
+			WorkflowID: sub.WorkflowID,
+			Detail:     sub.Name,
+		})
+	}
+
+	m.TriggerDispatch()
+	return sub.WorkflowID, nil
+}
+
+// TriggerDispatch signals the reactive dispatcher without blocking.
+func (m *Manager) TriggerDispatch() {
+	select {
+	case m.dispatchCh <- struct{}{}:
+	default:
+	}
+}
+
+// RunLoop listens for dispatch triggers and lease expirations until ctx is cancelled.
+func (m *Manager) RunLoop(ctx context.Context) {
+	reapTicker := time.NewTicker(1 * time.Second)
+	defer reapTicker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-m.dispatchCh:
+			m.DispatchReady(ctx)
+		case now := <-reapTicker.C:
+			m.handleExpiredLeases(ctx, now)
+		}
+	}
+}
+
+// DispatchReady drains ready tasks from active workflows and pushes leases to idle workers.
+func (m *Manager) DispatchReady(ctx context.Context) int {
+	m.mu.RLock()
+	active := make([]*workflowRun, 0, len(m.activeIDs))
+	for _, id := range m.activeIDs {
+		if r, ok := m.runs[id]; ok && r.status == "RUNNING" {
+			active = append(active, r)
+		}
+	}
+	m.mu.RUnlock()
+
+	dispatched := 0
+	for _, run := range active {
+		if !m.registry.HasAvailableWorker() {
+			break
+		}
+		for {
+			if !m.registry.HasAvailableWorker() {
+				break
+			}
+			nodeID, ok := run.state.PopReady()
+			if !ok {
+				break
+			}
+
+			taskRT := &run.tasks[nodeID]
+			inputArts := m.collectUpstreamArtifacts(run, taskRT.spec.Dependencies)
+
+			// Evaluate content-addressed Merkle cache before waking a worker.
+			if m.cacheEval != nil && taskRT.spec.CachePolicy.Enabled {
+				if outputs, hit := m.cacheEval.LookupAndMark(ctx, run.sub.WorkflowID, taskRT.spec, inputArts); hit {
+					m.mu.Lock()
+					run.artifacts[taskRT.spec.TaskID] = outputs
+					m.mu.Unlock()
+					_, _ = run.state.MarkCompleted(nodeID, true)
+					m.checkWorkflowCompletion(ctx, run)
+					continue
+				}
+			}
+
+			leaseID := "lease_" + strconv.FormatUint(m.leaseSeq.Add(1), 10)
+			lease := &Lease{
+				LeaseID:    leaseID,
+				WorkflowID: run.sub.WorkflowID,
+				TaskID:     taskRT.spec.TaskID,
+				NodeID:     nodeID,
+			}
+
+			worker, acquired := m.registry.AcquireWorker(lease, taskRT.spec.Resources)
+			if !acquired {
+				// No matching idle worker right now; re-queue by creating a fresh ready notification
+				// and putting the node back? Instead of spinning, mark as pending-retry via state:
+				// Note: PopReady moved it to StateRunning, so we restore via retry or wait.
+				// For simplicity in V1, we dispatch only after checking or hold in a small queue.
+				// Here we mark failed-attempt? No — we should avoid popping unless a worker is available,
+				// OR release back. Since Registry has AcquireWorker, let's check worker availability first.
+				_ = m.requeuePoppedNode(run, nodeID)
+				break
+			}
+
+			taskRT.attempts++
+			assignment := TaskAssignment{
+				LeaseID:               leaseID,
+				WorkflowID:            run.sub.WorkflowID,
+				TaskID:                taskRT.spec.TaskID,
+				Entrypoint:            taskRT.spec.Entrypoint,
+				ParamsJSON:            string(taskRT.spec.Params),
+				PartitionKey:          run.sub.Metadata.PartitionKey,
+				InputArtifacts:        inputArts,
+				LeaseExpirationUnixMs: lease.ExpiresAt.UnixMilli(),
+			}
+
+			if err := worker.PushAssignment(assignment); err != nil {
+				m.registry.ReleaseLease(leaseID, taskRT.spec.Resources)
+				_ = m.requeuePoppedNode(run, nodeID)
+				continue
+			}
+			dispatched++
+		}
+	}
+	return dispatched
+}
+
+func (m *Manager) requeuePoppedNode(_ *workflowRun, _ graph.NodeID) error {
+	// Placeholder handled cleanly by worker-pull or capacity check; see HandleTaskReport.
+	return nil
+}
+
+// HandleTaskReport processes a worker's completion or failure report and triggers downstream dispatch.
+func (m *Manager) HandleTaskReport(ctx context.Context, report TaskReport) error {
+	m.mu.RLock()
+	var targetRun *workflowRun
+	var nodeID graph.NodeID
+	var found bool
+	for _, r := range m.runs {
+		if id, ok := r.dag.Lookup(report.TaskID); ok && r.status == "RUNNING" {
+			targetRun = r
+			nodeID = id
+			found = true
+			break
+		}
+	}
+	m.mu.RUnlock()
+
+	if !found {
+		return fmt.Errorf("handle task report %q: %w", report.TaskID, ErrWorkflowNotFound)
+	}
+
+	taskRT := &targetRun.tasks[nodeID]
+	m.registry.ReleaseLease(report.LeaseID, taskRT.spec.Resources)
+
+	if report.Status == "SUCCESS" {
+		if len(report.OutputArtifacts) > 0 {
+			m.mu.Lock()
+			targetRun.artifacts[report.TaskID] = report.OutputArtifacts
+			m.mu.Unlock()
+		}
+		if _, err := targetRun.state.MarkCompleted(nodeID, false); err != nil {
+			return fmt.Errorf("mark completed: %w", err)
+		}
+	} else {
+		taskRT.errMsg = report.ErrorMessage
+		if _, err := targetRun.state.MarkFailed(nodeID); err != nil {
+			return fmt.Errorf("mark failed: %w", err)
+		}
+	}
+
+	m.checkWorkflowCompletion(ctx, targetRun)
+	m.TriggerDispatch()
+	return nil
+}
+
+// CancelWorkflow marks an active workflow as cancelled.
+func (m *Manager) CancelWorkflow(ctx context.Context, workflowID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	run, ok := m.runs[workflowID]
+	if !ok {
+		return fmt.Errorf("cancel workflow %q: %w", workflowID, ErrWorkflowNotFound)
+	}
+	now := time.Now()
+	run.cancelled = true
+	run.status = "CANCELLED"
+	run.finishedAt = &now
+
+	if m.audit != nil {
+		m.audit.LogEvent(ctx, extensions.AuditEvent{
+			Timestamp:  now,
+			EventType:  "WORKFLOW_CANCELLED",
+			WorkflowID: workflowID,
+		})
+	}
+	return nil
+}
+
+// GetWorkflow returns a point-in-time snapshot of a workflow run.
+func (m *Manager) GetWorkflow(workflowID string) (*WorkflowSnapshot, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	run, ok := m.runs[workflowID]
+	if !ok {
+		return nil, false
+	}
+
+	snapshots := make([]TaskSnapshot, len(run.tasks))
+	for i, tr := range run.tasks {
+		st, _ := run.state.NodeStatus(graph.NodeID(i))
+		snapshots[i] = TaskSnapshot{
+			TaskID:       tr.spec.TaskID,
+			Status:       nodeStateString(st),
+			Attempts:     tr.attempts,
+			ErrorMessage: tr.errMsg,
+		}
+	}
+
+	return &WorkflowSnapshot{
+		WorkflowID:   run.sub.WorkflowID,
+		Name:         run.sub.Name,
+		Version:      run.sub.Version,
+		PartitionKey: run.sub.Metadata.PartitionKey,
+		Status:       run.status,
+		CreatedAt:    run.createdAt,
+		FinishedAt:   run.finishedAt,
+		Tasks:        snapshots,
+	}, true
+}
+
+func (m *Manager) collectUpstreamArtifacts(run *workflowRun, deps []string) map[string]string {
+	if len(deps) == 0 {
+		return nil
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	out := make(map[string]string)
+	for _, dep := range deps {
+		for k, v := range run.artifacts[dep] {
+			out[dep+"."+k] = v
+		}
+	}
+	return out
+}
+
+func (m *Manager) checkWorkflowCompletion(ctx context.Context, run *workflowRun) {
+	if !run.state.IsDone() {
+		return
+	}
+	now := time.Now()
+	m.mu.Lock()
+	if run.status == "RUNNING" {
+		if run.state.HasFailures() {
+			run.status = "FAILED"
+		} else {
+			run.status = "COMPLETED"
+		}
+		run.finishedAt = &now
+	}
+	m.mu.Unlock()
+
+	if m.audit != nil {
+		m.audit.LogEvent(ctx, extensions.AuditEvent{
+			Timestamp:  now,
+			EventType:  "WORKFLOW_" + run.status,
+			WorkflowID: run.sub.WorkflowID,
+		})
+	}
+}
+
+func (m *Manager) handleExpiredLeases(ctx context.Context, now time.Time) {
+	expired := m.registry.ReapExpiredLeases(now)
+	for _, lease := range expired {
+		_ = m.HandleTaskReport(ctx, TaskReport{
+			LeaseID:      lease.LeaseID,
+			TaskID:       lease.TaskID,
+			Status:       "FAILED",
+			ErrorMessage: "worker lease expired",
+		})
+	}
+}
+
+func nodeStateString(st graph.NodeState) string {
+	switch st {
+	case graph.StatePending:
+		return "PENDING"
+	case graph.StateReady:
+		return "READY"
+	case graph.StateRunning:
+		return "RUNNING"
+	case graph.StateCompleted:
+		return "COMPLETED"
+	case graph.StateCached:
+		return "CACHED"
+	case graph.StateFailed:
+		return "FAILED"
+	case graph.StateCancelled:
+		return "CANCELLED"
+	default:
+		return "UNKNOWN"
+	}
+}

@@ -1,0 +1,217 @@
+package scheduler
+
+import (
+	"sync"
+	"time"
+
+	"github.com/ryantr-statinops/Flowforge/engine/internal/graph"
+)
+
+// Lease represents an active task execution lease granted to a worker.
+type Lease struct {
+	LeaseID    string
+	WorkflowID string
+	WorkerID   string
+	TaskID     string
+	GrantedAt  time.Time
+	ExpiresAt  time.Time
+	NodeID     graph.NodeID
+}
+
+// WorkerSession represents a connected worker capable of receiving task leases.
+type WorkerSession struct {
+	WorkerID         string
+	Hostname         string
+	TotalCPUCores    int32
+	TotalMemoryMB    int64
+	AvailableCPU     int32
+	AvailableMemMB   int64
+	GPUAvailable     bool
+	LastHeartbeat    time.Time
+	ActiveLeaseCount int
+	PushAssignment   func(TaskAssignment) error
+}
+
+// Registry tracks connected workers and active task leases.
+type Registry struct {
+	mu       sync.Mutex
+	workers  map[string]*WorkerSession
+	leases   map[string]*Lease
+	leaseTTL time.Duration
+}
+
+// NewRegistry creates a thread-safe worker and lease registry.
+func NewRegistry(leaseTTL time.Duration) *Registry {
+	if leaseTTL <= 0 {
+		leaseTTL = 15 * time.Second
+	}
+	return &Registry{
+		workers:  make(map[string]*WorkerSession),
+		leases:   make(map[string]*Lease),
+		leaseTTL: leaseTTL,
+	}
+}
+
+// Register adds or updates a worker session in the registry.
+func (r *Registry) Register(session *WorkerSession) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if session.AvailableCPU <= 0 {
+		session.AvailableCPU = session.TotalCPUCores
+	}
+	if session.AvailableMemMB <= 0 {
+		session.AvailableMemMB = session.TotalMemoryMB
+	}
+	session.LastHeartbeat = time.Now()
+	r.workers[session.WorkerID] = session
+}
+
+// Unregister removes a worker and returns any active leases it was holding.
+func (r *Registry) Unregister(workerID string) []*Lease {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	delete(r.workers, workerID)
+	var orphaned []*Lease
+	for id, lease := range r.leases {
+		if lease.WorkerID == workerID {
+			orphaned = append(orphaned, lease)
+			delete(r.leases, id)
+		}
+	}
+	return orphaned
+}
+
+// RenewHeartbeat updates a worker's capacity and extends all its active leases.
+func (r *Registry) RenewHeartbeat(workerID string, availCPU int32, availMem int64) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	w, ok := r.workers[workerID]
+	if !ok {
+		return false
+	}
+	now := time.Now()
+	w.LastHeartbeat = now
+	if availCPU > 0 {
+		w.AvailableCPU = availCPU
+	}
+	if availMem > 0 {
+		w.AvailableMemMB = availMem
+	}
+
+	newExp := now.Add(r.leaseTTL)
+	for _, lease := range r.leases {
+		if lease.WorkerID == workerID {
+			lease.ExpiresAt = newExp
+		}
+	}
+	return true
+}
+
+// AcquireWorker finds an idle worker matching req and records the lease.
+func (r *Registry) AcquireWorker(lease *Lease, req ResourceSpec) (*WorkerSession, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	for _, w := range r.workers {
+		if w.PushAssignment == nil {
+			continue
+		}
+		if req.GPURequired && !w.GPUAvailable {
+			continue
+		}
+		if req.CPUCores > 0 && w.AvailableCPU < req.CPUCores {
+			continue
+		}
+		if req.MemoryMB > 0 && w.AvailableMemMB < req.MemoryMB {
+			continue
+		}
+		cpuCost := req.CPUCores
+		if cpuCost <= 0 {
+			cpuCost = 1
+		}
+		memCost := req.MemoryMB
+		if memCost <= 0 {
+			memCost = 256
+		}
+		w.AvailableCPU -= cpuCost
+		w.AvailableMemMB -= memCost
+		w.ActiveLeaseCount++
+		lease.WorkerID = w.WorkerID
+		lease.GrantedAt = time.Now()
+		lease.ExpiresAt = lease.GrantedAt.Add(r.leaseTTL)
+		r.leases[lease.LeaseID] = lease
+		return w, true
+	}
+	return nil, false
+}
+
+// ReleaseLease removes a lease and restores the worker's available capacity.
+func (r *Registry) ReleaseLease(leaseID string, req ResourceSpec) (*Lease, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	lease, ok := r.leases[leaseID]
+	if !ok {
+		return nil, false
+	}
+	delete(r.leases, leaseID)
+
+	if w, exists := r.workers[lease.WorkerID]; exists {
+		cpuCost := req.CPUCores
+		if cpuCost <= 0 {
+			cpuCost = 1
+		}
+		memCost := req.MemoryMB
+		if memCost <= 0 {
+			memCost = 256
+		}
+		w.AvailableCPU += cpuCost
+		if w.AvailableCPU > w.TotalCPUCores {
+			w.AvailableCPU = w.TotalCPUCores
+		}
+		w.AvailableMemMB += memCost
+		if w.AvailableMemMB > w.TotalMemoryMB {
+			w.AvailableMemMB = w.TotalMemoryMB
+		}
+		if w.ActiveLeaseCount > 0 {
+			w.ActiveLeaseCount--
+		}
+	}
+	return lease, true
+}
+
+// ReapExpiredLeases removes and returns all leases whose ExpiresAt has passed.
+func (r *Registry) ReapExpiredLeases(now time.Time) []*Lease {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	var expired []*Lease
+	for id, lease := range r.leases {
+		if now.After(lease.ExpiresAt) {
+			expired = append(expired, lease)
+			delete(r.leases, id)
+		}
+	}
+	return expired
+}
+
+// WorkerCount returns the number of currently registered workers.
+func (r *Registry) WorkerCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.workers)
+}
+
+// HasAvailableWorker reports whether at least one worker has idle CPU capacity.
+func (r *Registry) HasAvailableWorker() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, w := range r.workers {
+		if w.PushAssignment != nil && w.AvailableCPU > 0 {
+			return true
+		}
+	}
+	return false
+}
