@@ -16,4 +16,4 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY sdk/python/ /app/sdk/python/
 RUN if [ -f /app/sdk/python/pyproject.toml ]; then uv pip install --no-cache -e /app/sdk/python; fi
 
-CMD ["python3", "-m", "flowforge.worker", "--server", "engine:9090"]
+CMD ["flowforge", "worker", "--coordinator", "engine:9090"]
