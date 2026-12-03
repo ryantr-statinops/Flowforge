@@ -31,26 +31,26 @@ proto: ## Generate Go and Python gRPC/Protobuf bindings
 
 lint: ## Run linters on Go and Python code
 	@echo "==> Running linters..."
-	@if which golangci-lint > /dev/null && [ -d "engine" ]; then golangci-lint run ./engine/...; fi
+	@if which golangci-lint > /dev/null && [ -d "engine" ]; then cd engine && golangci-lint run --config=../.golangci.yml ./...; fi
 	@if [ -d "sdk/python" ]; then cd sdk/python && uv run ruff check . && uv run ruff format --check .; fi
 
 test: ## Run unit tests
 	@echo "==> Running unit tests..."
-	@if [ -d "engine" ]; then go test -v ./engine/...; fi
+	@if [ -d "engine" ]; then cd engine && go test -v ./...; fi
 	@if [ -d "sdk/python/tests" ]; then cd sdk/python && uv run pytest tests; fi
 
 test-race: ## Run Go tests with race detection
 	@echo "==> Running Go race detector..."
-	@if [ -d "engine" ]; then go test -race -v ./engine/...; fi
+	@if [ -d "engine" ]; then cd engine && go test -race -v ./...; fi
 
 test-bench: ## Run Go benchmarks
 	@echo "==> Running Go micro-benchmarks..."
-	@if [ -d "engine" ]; then go test -benchmem -bench=. ./engine/...; fi
+	@if [ -d "engine" ]; then cd engine && go test -benchmem -bench=. ./...; fi
 
 build: ## Build Go engine binary
 	@echo "==> Building Flowforge engine binary..."
 	@mkdir -p bin
-	@if [ -d "engine" ]; then CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/flowforge-engine ./engine/cmd/engine; fi
+	@if [ -d "engine/cmd/engine" ]; then cd engine && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ../bin/flowforge-engine ./cmd/engine; fi
 
 docker-build: ## Build all Docker container images
 	@echo "==> Building Docker images..."
