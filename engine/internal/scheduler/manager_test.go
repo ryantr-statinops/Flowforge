@@ -1,0 +1,94 @@
+package scheduler
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+)
+
+func TestManagerSubmitDispatchAndComplete(t *testing.T) {
+	reg := NewRegistry(15 * time.Second)
+	mgr := NewManager(reg, nil, nil)
+
+	assigned := make(chan TaskAssignment, 10)
+	reg.Register(&WorkerSession{
+		WorkerID:      "w1",
+		TotalCPUCores: 4,
+		TotalMemoryMB: 4096,
+		PushAssignment: func(a TaskAssignment) error {
+			assigned <- a
+			return nil
+		},
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go mgr.RunLoop(ctx)
+
+	wfID, err := mgr.SubmitWorkflow(ctx, WorkflowSubmission{
+		WorkflowID: "wf_test_1",
+		Name:       "quant_test",
+		Version:    "1.0.0",
+		Metadata:   WorkflowMetadata{PartitionKey: "business_date=2026-12-01"},
+		Tasks: []TaskSubmission{
+			{TaskID: "ingest", Entrypoint: "m:ingest", Params: json.RawMessage(`{"ticker":"BTC"}`)},
+			{TaskID: "calc", Entrypoint: "m:calc", Dependencies: []string{"ingest"}, Params: json.RawMessage(`{}`)},
+		},
+	})
+	if err != nil {
+		t.Fatalf("submit error: %v", err)
+	}
+
+	first := <-assigned
+	if first.TaskID != "ingest" || first.PartitionKey != "business_date=2026-12-01" {
+		t.Fatalf("unexpected first assignment: %+v", first)
+	}
+
+	if err := mgr.HandleTaskReport(ctx, TaskReport{
+		LeaseID: first.LeaseID,
+		TaskID:  "ingest",
+		Status:  "SUCCESS",
+	}); err != nil {
+		t.Fatalf("handle report 1 error: %v", err)
+	}
+
+	second := <-assigned
+	if second.TaskID != "calc" {
+		t.Fatalf("expected calc second, got %+v", second)
+	}
+
+	if err := mgr.HandleTaskReport(ctx, TaskReport{
+		LeaseID: second.LeaseID,
+		TaskID:  "calc",
+		Status:  "SUCCESS",
+	}); err != nil {
+		t.Fatalf("handle report 2 error: %v", err)
+	}
+
+	snap, ok := mgr.GetWorkflow(wfID)
+	if !ok || snap.Status != "COMPLETED" {
+		t.Fatalf("expected COMPLETED workflow, got %+v (ok=%v)", snap, ok)
+	}
+}
+
+func TestRegistryLeaseExpiration(t *testing.T) {
+	reg := NewRegistry(10 * time.Millisecond)
+	reg.Register(&WorkerSession{
+		WorkerID:       "w1",
+		TotalCPUCores:  2,
+		TotalMemoryMB:  1024,
+		PushAssignment: func(TaskAssignment) error { return nil },
+	})
+
+	lease := &Lease{LeaseID: "l1", WorkflowID: "wf1", TaskID: "t1"}
+	if _, ok := reg.AcquireWorker(lease, ResourceSpec{CPUCores: 1, MemoryMB: 256}); !ok {
+		t.Fatalf("expected worker acquisition to succeed")
+	}
+
+	time.Sleep(20 * time.Millisecond)
+	expired := reg.ReapExpiredLeases(time.Now())
+	if len(expired) != 1 || expired[0].LeaseID != "l1" {
+		t.Fatalf("expected 1 expired lease, got %+v", expired)
+	}
+}
