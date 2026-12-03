@@ -8,13 +8,16 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"github.com/ryantr-statinops/Flowforge/engine/internal/api"
+	"github.com/ryantr-statinops/Flowforge/engine/internal/cache"
 	"github.com/ryantr-statinops/Flowforge/engine/internal/config"
 	"github.com/ryantr-statinops/Flowforge/engine/internal/extensions"
 	"github.com/ryantr-statinops/Flowforge/engine/internal/scheduler"
+	"github.com/ryantr-statinops/Flowforge/engine/internal/storage"
 )
 
 func main() {
@@ -24,7 +27,19 @@ func main() {
 	auth := extensions.TokenAuthProvider{ExpectedToken: cfg.AuthToken}
 	audit := extensions.JSONAuditLogger{Logger: logger}
 	registry := scheduler.NewRegistry(cfg.LeaseTTL)
-	manager := scheduler.NewManager(registry, audit, nil)
+	merkleCache := cache.NewMerkleCache()
+	manager := scheduler.NewManager(registry, audit, merkleCache)
+
+	walPath := filepath.Join(cfg.ArtifactDir, "flowforge.wal.jsonl")
+	if repo, err := storage.NewFileWALStore(walPath); err == nil {
+		manager.SetRepository(repo)
+		if recovered, recErr := manager.Recover(context.Background()); recErr == nil && recovered > 0 {
+			logger.Info("recovered workflows from WAL", slog.Int("count", recovered))
+		}
+	} else {
+		logger.Warn("failed to initialize WAL store, running in-memory", slog.String("err", err.Error()))
+	}
+
 	metrics := &api.Metrics{}
 
 	httpSrv := &http.Server{

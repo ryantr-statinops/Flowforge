@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/ryantr-statinops/Flowforge/engine/internal/extensions"
 	"github.com/ryantr-statinops/Flowforge/engine/internal/graph"
+	"github.com/ryantr-statinops/Flowforge/engine/internal/storage"
 )
 
 var (
@@ -38,9 +40,10 @@ type workflowRun struct {
 	cancelled  bool
 }
 
-// CacheEvaluator checks whether a task can be satisfied from content-addressed cache.
+// CacheEvaluator checks and records content-addressed task outputs.
 type CacheEvaluator interface {
 	LookupAndMark(ctx context.Context, wfID string, task TaskSubmission, upstreamArtifacts map[string]string) (outputs map[string]string, hit bool)
+	Record(task TaskSubmission, upstreamArtifacts map[string]string, outputs map[string]string) string
 }
 
 // Manager coordinates reactive in-memory DAG execution and worker task leasing.
@@ -48,6 +51,7 @@ type Manager struct {
 	registry   *Registry
 	audit      extensions.AuditLogger
 	cacheEval  CacheEvaluator
+	repo       storage.Repository
 	mu         sync.RWMutex
 	runs       map[string]*workflowRun
 	activeIDs  []string
@@ -64,6 +68,13 @@ func NewManager(registry *Registry, audit extensions.AuditLogger, cacheEval Cach
 		runs:       make(map[string]*workflowRun),
 		dispatchCh: make(chan struct{}, 1024),
 	}
+}
+
+// SetRepository attaches a durable storage repository for checkpointing and recovery.
+func (m *Manager) SetRepository(repo storage.Repository) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.repo = repo
 }
 
 // SubmitWorkflow validates the DAG, builds its ExecutionState, and triggers immediate dispatch.
@@ -116,7 +127,23 @@ func (m *Manager) SubmitWorkflow(ctx context.Context, sub WorkflowSubmission) (s
 	}
 	m.runs[sub.WorkflowID] = run
 	m.activeIDs = append(m.activeIDs, sub.WorkflowID)
+	repo := m.repo
 	m.mu.Unlock()
+
+	if repo != nil {
+		rawSpec, _ := json.Marshal(sub)
+		if err := repo.SaveWorkflow(ctx, storage.WorkflowRecord{
+			WorkflowID:   sub.WorkflowID,
+			Name:         sub.Name,
+			Version:      sub.Version,
+			PartitionKey: sub.Metadata.PartitionKey,
+			Status:       "RUNNING",
+			RawSpecJSON:  string(rawSpec),
+			CreatedAt:    run.createdAt,
+		}); err != nil {
+			return "", fmt.Errorf("persist workflow %q: %w", sub.WorkflowID, err)
+		}
+	}
 
 	if m.audit != nil {
 		m.audit.LogEvent(ctx, extensions.AuditEvent{
@@ -267,11 +294,15 @@ func (m *Manager) HandleTaskReport(ctx context.Context, report TaskReport) error
 	taskRT := &targetRun.tasks[nodeID]
 	m.registry.ReleaseLease(report.LeaseID, taskRT.spec.Resources)
 
-	if report.Status == "SUCCESS" {
+			if report.Status == "SUCCESS" {
 		if len(report.OutputArtifacts) > 0 {
 			m.mu.Lock()
 			targetRun.artifacts[report.TaskID] = report.OutputArtifacts
 			m.mu.Unlock()
+		}
+		if m.cacheEval != nil && taskRT.spec.CachePolicy.Enabled {
+			upArts := m.collectUpstreamArtifacts(targetRun, taskRT.spec.Dependencies)
+			m.cacheEval.Record(taskRT.spec, upArts, report.OutputArtifacts)
 		}
 		if _, err := targetRun.state.MarkCompleted(nodeID, false); err != nil {
 			return fmt.Errorf("mark completed: %w", err)
@@ -281,6 +312,21 @@ func (m *Manager) HandleTaskReport(ctx context.Context, report TaskReport) error
 		if _, err := targetRun.state.MarkFailed(nodeID); err != nil {
 			return fmt.Errorf("mark failed: %w", err)
 		}
+	}
+
+	if m.repo != nil {
+		st := "COMPLETED"
+		if report.Status != "SUCCESS" {
+			st = "FAILED"
+		}
+		_ = m.repo.SaveTaskCheckpoint(ctx, storage.TaskCheckpoint{
+			WorkflowID:      targetRun.sub.WorkflowID,
+			TaskID:          report.TaskID,
+			Status:          st,
+			Attempts:        taskRT.attempts,
+			ErrorMessage:    taskRT.errMsg,
+			OutputArtifacts: report.OutputArtifacts,
+		})
 	}
 
 	m.checkWorkflowCompletion(ctx, targetRun)
@@ -367,6 +413,7 @@ func (m *Manager) checkWorkflowCompletion(ctx context.Context, run *workflowRun)
 	}
 	now := time.Now()
 	m.mu.Lock()
+	var completedStatus string
 	if run.status == "RUNNING" {
 		if run.state.HasFailures() {
 			run.status = "FAILED"
@@ -374,8 +421,14 @@ func (m *Manager) checkWorkflowCompletion(ctx context.Context, run *workflowRun)
 			run.status = "COMPLETED"
 		}
 		run.finishedAt = &now
+		completedStatus = run.status
 	}
+	repo := m.repo
 	m.mu.Unlock()
+
+	if repo != nil && completedStatus != "" {
+		_ = repo.UpdateWorkflowStatus(ctx, run.sub.WorkflowID, completedStatus, &now)
+	}
 
 	if m.audit != nil {
 		m.audit.LogEvent(ctx, extensions.AuditEvent{
@@ -418,3 +471,98 @@ func nodeStateString(st graph.NodeState) string {
 		return "UNKNOWN"
 	}
 }
+
+// Recover re-hydrates workflow DAGs and task states from persistent storage after a restart.
+func (m *Manager) Recover(ctx context.Context) (int, error) {
+	m.mu.RLock()
+	repo := m.repo
+	m.mu.RUnlock()
+	if repo == nil {
+		return 0, nil
+	}
+
+	workflows, checkpoints, err := repo.LoadAllWorkflows(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("recover workflows: %w", err)
+	}
+
+	recovered := 0
+	for _, rec := range workflows {
+		var sub WorkflowSubmission
+		if err := json.Unmarshal([]byte(rec.RawSpecJSON), &sub); err != nil {
+			continue
+		}
+		specs := make([]graph.NodeSpec, len(sub.Tasks))
+		for i, t := range sub.Tasks {
+			specs[i] = graph.NodeSpec{
+				ID:                  t.TaskID,
+				Dependencies:        t.Dependencies,
+				EstimatedDurationMs: t.EstimatedDurationMs,
+				Priority:            t.Priority,
+			}
+		}
+		dag, err := graph.BuildDAG(specs)
+		if err != nil {
+			continue
+		}
+		state, err := graph.NewExecutionState(dag)
+		if err != nil {
+			continue
+		}
+
+		tasks := make([]taskRuntime, len(sub.Tasks))
+		for i, t := range sub.Tasks {
+			tasks[i] = taskRuntime{spec: t}
+		}
+
+		run := &workflowRun{
+			sub:        sub,
+			dag:        dag,
+			state:      state,
+			tasks:      tasks,
+			artifacts:  make(map[string]map[string]string),
+			status:     rec.Status,
+			createdAt:  rec.CreatedAt,
+			finishedAt: rec.FinishedAt,
+		}
+
+		// Replay checkpointed terminal tasks in topological order.
+		cpByTask := make(map[string]TaskCheckpointAlias, len(checkpoints[rec.WorkflowID]))
+		for _, cp := range checkpoints[rec.WorkflowID] {
+			cpByTask[cp.TaskID] = cp
+		}
+		topo, _ := dag.TopologicalSort()
+		for _, nid := range topo {
+			taskKey := dag.Key(nid)
+			cp, ok := cpByTask[taskKey]
+			if !ok {
+				continue
+			}
+			run.tasks[nid].attempts = cp.Attempts
+			run.tasks[nid].errMsg = cp.ErrorMessage
+			if len(cp.OutputArtifacts) > 0 {
+				run.artifacts[taskKey] = cp.OutputArtifacts
+			}
+			if cp.Status == "COMPLETED" || cp.Status == "CACHED" {
+				_, _ = state.MarkCompleted(nid, cp.Status == "CACHED")
+			} else if cp.Status == "FAILED" {
+				_, _ = state.MarkFailed(nid)
+			}
+		}
+
+		m.mu.Lock()
+		m.runs[sub.WorkflowID] = run
+		if run.status == "RUNNING" {
+			m.activeIDs = append(m.activeIDs, sub.WorkflowID)
+		}
+		m.mu.Unlock()
+		recovered++
+	}
+
+	if recovered > 0 {
+		m.TriggerDispatch()
+	}
+	return recovered, nil
+}
+
+type TaskCheckpointAlias = storage.TaskCheckpoint
