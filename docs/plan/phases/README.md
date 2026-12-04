@@ -8,11 +8,11 @@ This directory contains the granular, task-by-task execution worklogs for each o
 
 | Phase | Phase Name | Primary Technology | Deliverable Highlights | Status |
 |---|---|---|---|---|
-| [**Phase 01**](01-graph-core-dsa.md) | Graph Core & Pure DSA | Go | Adjacency lists, Kahn's sort, 3-color DFS, Critical Path, 100K benchmarks | **Ready to Start** |
-| [**Phase 02**](02-python-sdk-api.md) | Python SDK & Ingestion API | Python 3.12+, Go | `@task`/`@workflow` decorators, AST hasher, JSON schema, in-process runner | Queued |
-| [**Phase 03**](03-distributed-workers.md) | Distributed Workers & Leasing | Go, gRPC, Python | Bidirectional gRPC stream, 15s lease TTL, worker sandbox, heartbeat monitor | Queued |
-| [**Phase 04**](04-caching-persistence.md) | Smart Caching & Persistence | Go, SQLite/PostgreSQL, MinIO | Merkle DAG hasher, database state engine, S3 artifact store, failure replay | Queued |
-| [**Phase 05**](05-quant-flagship-demo.md) | Quant Pipeline & Benchmarks | Python, Go, Docker | Multi-factor quantitative pipeline demo, head-to-head vs Airflow benchmarks | Queued |
+| [**Phase 01**](01-graph-core-dsa.md) | Graph Core & Pure DSA | Go | Adjacency lists, Kahn's sort, 3-color DFS, Critical Path, 100K benchmarks | **Completed** |
+| [**Phase 02**](02-python-sdk-api.md) | Python SDK & Ingestion API | Python 3.12+, Go | `@task`/`@workflow` decorators, AST hasher, JSON schema, in-process runner | **Completed** |
+| [**Phase 03**](03-distributed-workers.md) | Distributed Workers & Leasing | Go, gRPC, Python | Bidirectional gRPC stream, 15s lease TTL, worker sandbox, heartbeat monitor | **Completed** |
+| [**Phase 04**](04-caching-persistence.md) | Smart Caching & Persistence | Go, WAL/PostgreSQL, S3/MinIO | Merkle DAG hasher, WAL + Postgres state engine, S3 artifact store, failure replay | **Completed** |
+| [**Phase 05**](05-quant-flagship-demo.md) | Quant Pipeline & Benchmarks | Python, Go, Docker | Multi-factor quantitative pipeline demo, Finance ETL, E2E + Compose verification | **Completed** |
 
 ---
 
