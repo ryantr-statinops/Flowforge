@@ -36,25 +36,23 @@ benchmarks/
 
 ## 3. Granular Task Checklist
 
-- [ ] **Task 5.1: Flagship Quantitative Research Pipeline (`pipeline.py`)**
-  - [ ] Implement data ingestion task fetching or generating OHLCV time series (`polars`, `duckdb`, `deltalake`).
-  - [ ] Implement parallel feature engineering tasks (RSI, Moving Averages, Volatility via `ta-lib`, `numpy`, `scipy`).
-  - [ ] Implement matrix backtesting tasks evaluating parameter combinations (`vectorbt`).
-  - [ ] Implement report assembly task producing performance charts and metrics (`quantstats`).
-  - [ ] Update `deployments/docker/Dockerfile.worker` to install OS-level `libta-lib` and sync the `quant` extra.
+- [x] **Task 5.1: Flagship Quantitative Research & Finance ETL Pipelines (`examples/`)**
+  - [x] Implement data ingestion & IO connectors (`examples/quant_backtest/pipeline.py`, `examples/finance_etl/pipeline.py`, `io/columnar.py`, `io/database.py`).
+  - [x] Implement parallel feature engineering & matrix backtesting tasks in `examples/quant_backtest/pipeline.py` *(lightweight pure-Python demo for v0.1.0)*.
+  - [ ] Update `deployments/docker/Dockerfile.worker` to install OS-level `libta-lib` and sync the `quant` extra *(deferred post-v0.1.0 to keep base worker image slim)*.
 
-- [ ] **Task 5.2: Automated Airflow Benchmark Suite (`run_benchmarks.sh`)**
+- [ ] **Task 5.2: Automated Airflow Benchmark Suite (`run_benchmarks.sh`)** *(deferred post-v0.1.0; Go scheduler benchmark implemented in `engine/internal/scheduler/bench_test.go`)*
   - [ ] Implement identical 50-task and 100-task workflows in Apache Airflow and Flowforge.
   - [ ] Run benchmarks with short task durations (100ms - 2s) to isolate orchestrator scheduling latency.
   - [ ] Collect metrics: total makespan, CPU utilization, and peak RSS memory.
 
-- [ ] **Task 5.3: Benchmark Data Collection & Reporting (`results/`)**
+- [ ] **Task 5.3: Benchmark Data Collection & Reporting (`results/`)** *(deferred post-v0.1.0)*
   - [ ] Generate comparative plots: Flowforge Makespan vs Airflow Makespan.
   - [ ] Document reproducibility instructions in `benchmarks/README.md`.
 
-- [ ] **Task 5.4: Open Source Release Preparation (`v1.0.0`)**
-  - [ ] Review documentation, fix broken cross-references.
-  - [ ] Tag git release `v1.0.0`.
+- [x] **Task 5.4: Open Source Release Preparation (`v0.1.0`)**
+  - [x] Review documentation, fix broken cross-references (`README.md`, `CHANGELOG.md`, `docs/plan/phases/README.md`).
+  - [ ] Tag git release `v1.0.0` *(pending release tag; `v0.1.0` prepared)*.
 
 ---
 
