@@ -294,7 +294,8 @@ func (m *Manager) HandleTaskReport(ctx context.Context, report TaskReport) error
 	taskRT := &targetRun.tasks[nodeID]
 	m.registry.ReleaseLease(report.LeaseID, taskRT.spec.Resources)
 
-			if report.Status == "SUCCESS" {
+	switch report.Status {
+	case "SUCCESS":
 		if len(report.OutputArtifacts) > 0 {
 			m.mu.Lock()
 			targetRun.artifacts[report.TaskID] = report.OutputArtifacts
@@ -307,7 +308,21 @@ func (m *Manager) HandleTaskReport(ctx context.Context, report TaskReport) error
 		if _, err := targetRun.state.MarkCompleted(nodeID, false); err != nil {
 			return fmt.Errorf("mark completed: %w", err)
 		}
-	} else {
+	case "PREEMPTED":
+		if err := targetRun.state.Requeue(nodeID); err != nil {
+			return fmt.Errorf("requeue preempted task: %w", err)
+		}
+		if m.audit != nil {
+			m.audit.LogEvent(ctx, extensions.AuditEvent{
+				Timestamp:  time.Now(),
+				EventType:  "TASK_PREEMPTED",
+				WorkflowID: targetRun.sub.WorkflowID,
+				TaskID:     report.TaskID,
+			})
+		}
+		m.TriggerDispatch()
+		return nil
+	default:
 		taskRT.errMsg = report.ErrorMessage
 		if _, err := targetRun.state.MarkFailed(nodeID); err != nil {
 			return fmt.Errorf("mark failed: %w", err)

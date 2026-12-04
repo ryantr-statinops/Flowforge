@@ -113,6 +113,26 @@ func (s *ExecutionState) PopReady() (NodeID, bool) {
 	return item.ID, true
 }
 
+// Requeue transitions a running node back to StateReady and pushes it onto the ReadyHeap.
+func (s *ExecutionState) Requeue(id NodeID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if int(id) >= len(s.states) {
+		return fmt.Errorf("requeue %d: %w", id, ErrInvalidNodeID)
+	}
+	if s.states[id] != StateRunning {
+		return fmt.Errorf("requeue node %q from state %d: %w", s.dag.NodeKeys[id], s.states[id], ErrInvalidTransition)
+	}
+	s.states[id] = StateReady
+	s.ready.Push(ReadyItem{
+		ID:           id,
+		Priority:     s.dag.Priorities[id],
+		CriticalRank: s.ranks[id],
+	})
+	return nil
+}
+
 // MarkCompleted transitions id to StateCompleted (or StateCached), decrements downstream
 // in-degrees in O(out-degree), and pushes newly ready dependents into the ReadyHeap.
 func (s *ExecutionState) MarkCompleted(id NodeID, cached bool) ([]NodeID, error) {

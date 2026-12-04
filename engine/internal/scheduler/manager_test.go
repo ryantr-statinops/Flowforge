@@ -92,3 +92,63 @@ func TestRegistryLeaseExpiration(t *testing.T) {
 		t.Fatalf("expected 1 expired lease, got %+v", expired)
 	}
 }
+
+func TestManagerPreemptedRequeue(t *testing.T) {
+	reg := NewRegistry(15 * time.Second)
+	mgr := NewManager(reg, nil, nil)
+
+	assigned := make(chan TaskAssignment, 4)
+	reg.Register(&WorkerSession{
+		WorkerID:      "w1",
+		TotalCPUCores: 4,
+		TotalMemoryMB: 4096,
+		PushAssignment: func(a TaskAssignment) error {
+			assigned <- a
+			return nil
+		},
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go mgr.RunLoop(ctx)
+
+	wfID, err := mgr.SubmitWorkflow(ctx, WorkflowSubmission{
+		WorkflowID: "wf_preempt_1",
+		Name:       "preempt_demo",
+		Version:    "1.0.0",
+		Tasks: []TaskSubmission{
+			{TaskID: "t1", Entrypoint: "m:t1", Resources: ResourceSpec{CPUCores: 1, MemoryMB: 64}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("submit error: %v", err)
+	}
+
+	first := <-assigned
+	if err := mgr.HandleTaskReport(ctx, TaskReport{
+		LeaseID: first.LeaseID,
+		TaskID:  "t1",
+		Status:  "PREEMPTED",
+	}); err != nil {
+		t.Fatalf("preempt report error: %v", err)
+	}
+
+	// Requeued task should be re-dispatched immediately.
+	second := <-assigned
+	if second.TaskID != "t1" || second.LeaseID == first.LeaseID {
+		t.Fatalf("expected new lease for requeued t1, got %+v", second)
+	}
+
+	if err := mgr.HandleTaskReport(ctx, TaskReport{
+		LeaseID: second.LeaseID,
+		TaskID:  "t1",
+		Status:  "SUCCESS",
+	}); err != nil {
+		t.Fatalf("success report error: %v", err)
+	}
+
+	snap, ok := mgr.GetWorkflow(wfID)
+	if !ok || snap.Status != "COMPLETED" {
+		t.Fatalf("expected COMPLETED workflow, got %+v (ok=%v)", snap, ok)
+	}
+}
