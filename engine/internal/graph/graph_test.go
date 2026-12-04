@@ -272,3 +272,93 @@ func TestExecutionStateConcurrentWorkers(t *testing.T) {
 		t.Fatalf("expected %d completed, got %+v", fanOut+2, stats)
 	}
 }
+
+func TestGraphAndHeapEdgeCases(t *testing.T) {
+	// Empty DAG
+	emptyDAG, err := BuildDAG(nil)
+	if err != nil {
+		t.Fatalf("empty build error: %v", err)
+	}
+	if _, err := emptyDAG.TopologicalSort(); err != nil {
+		t.Fatalf("empty topo sort error: %v", err)
+	}
+	if ranks := emptyDAG.ComputeCriticalPath(nil); len(ranks) != 0 {
+		t.Fatalf("expected empty ranks, got %d", len(ranks))
+	}
+
+	// ReadyHeap edge cases
+	h := NewReadyHeap(-1)
+	if h.Len() != 0 {
+		t.Fatalf("expected Len 0")
+	}
+	if _, ok := h.Peek(); ok {
+		t.Fatalf("expected Peek false on empty heap")
+	}
+	if _, ok := h.Pop(); ok {
+		t.Fatalf("expected Pop false on empty heap")
+	}
+	// Equal priority & rank tie-break on lower NodeID
+	h.Push(ReadyItem{ID: 5, Priority: 1, CriticalRank: 100})
+	h.Push(ReadyItem{ID: 2, Priority: 1, CriticalRank: 100})
+	h.Push(ReadyItem{ID: 3, Priority: 1, CriticalRank: 200})
+	if top, ok := h.Peek(); !ok || top.ID != 3 || h.Len() != 3 {
+		t.Fatalf("unexpected heap Peek: %+v ok=%v len=%d", top, ok, h.Len())
+	}
+	if p1, _ := h.Pop(); p1.ID != 3 {
+		t.Fatalf("expected ID 3 first, got %d", p1.ID)
+	}
+	if p2, _ := h.Pop(); p2.ID != 2 {
+		t.Fatalf("expected ID 2 on tie-break, got %d", p2.ID)
+	}
+
+	// Parents, NodeStatus, ReadyLen, and invalid state transitions
+	dag, err := BuildDAG([]NodeSpec{
+		{ID: "root", Priority: 1},
+		{ID: "leaf", Dependencies: []string{"root"}},
+	})
+	if err != nil {
+		t.Fatalf("build error: %v", err)
+	}
+	rootID, _ := dag.Lookup("root")
+	leafID, _ := dag.Lookup("leaf")
+	if parents := dag.Parents(leafID); len(parents) != 1 || parents[0] != rootID {
+		t.Fatalf("unexpected parents for leaf: %v", parents)
+	}
+
+	state, err := NewExecutionState(dag)
+	if err != nil {
+		t.Fatalf("state error: %v", err)
+	}
+	if state.ReadyLen() != 1 {
+		t.Fatalf("expected ReadyLen 1, got %d", state.ReadyLen())
+	}
+	if st, err := state.NodeStatus(leafID); err != nil || st != StatePending {
+		t.Fatalf("expected StatePending, got %v err=%v", st, err)
+	}
+	if _, err := state.NodeStatus(NodeID(999)); err == nil {
+		t.Fatalf("expected error for out-of-range NodeStatus")
+	}
+	if _, err := state.MarkCompleted(NodeID(999), false); err == nil {
+		t.Fatalf("expected error for out-of-range MarkCompleted")
+	}
+	if _, err := state.MarkFailed(NodeID(999)); err == nil {
+		t.Fatalf("expected error for out-of-range MarkFailed")
+	}
+
+	id, ok := state.PopReady()
+	if !ok || id != rootID {
+		t.Fatalf("expected rootID popped")
+	}
+	if _, ok := state.PopReady(); ok {
+		t.Fatalf("expected no ready node after popping root")
+	}
+	if _, err := state.MarkCompleted(rootID, false); err != nil {
+		t.Fatalf("mark completed error: %v", err)
+	}
+	if _, err := state.MarkCompleted(rootID, false); err == nil {
+		t.Fatalf("expected duplicate MarkCompleted error")
+	}
+	if _, err := state.MarkFailed(rootID); err == nil {
+		t.Fatalf("expected MarkFailed on completed node error")
+	}
+}
