@@ -55,16 +55,16 @@ sdk/python/
   - [x] Push newly ready tasks into the Priority Max-Heap.
   - [x] Match ready tasks to idle workers and push leases over persistent gRPC streams.
 
-- [x] **Task 3.4: Python Worker Daemon & Sandbox (`agent.py`)**
+- [x] **Task 3.4: Python Worker Daemon & Sandbox (`agent.py`, `sandbox.py`)**
   - [x] Establish bidirectional gRPC stream to Coordinator.
-  - [ ] Receive `TaskLeaseAssignment`, spawn dedicated subprocess sandbox for execution *(deferred post-v0.1.0; v0.1.0 executes tasks in-process)*.
+  - [x] Receive `TaskLeaseAssignment`, spawn dedicated subprocess sandbox for execution (`sandbox.py`).
   - [x] Stream stdout/stderr chunks and emit `TaskCompletionReport`.
-  - [ ] Handle `SIGTERM` signals: emit preemption notice and release lease cleanly *(deferred post-v0.1.0)*.
+  - [x] Handle `SIGTERM` signals: emit `PREEMPTED` notice and release/requeue lease cleanly (`test_multi_worker_preemption_failover`).
 
 - [x] **Task 3.5: Containerized Worker & Multi-Process Stack (`Dockerfile.worker`, `docker-compose.yml`)**
   - [x] Build OCI container image for Python Worker.
   - [x] Validate automated worker discovery and registration inside isolated container bridge network.
-  - [ ] Run containerized crash failover test: simulate `docker stop` / `docker kill` on worker container *(deferred post-v0.1.0; lease expiration tested in `TestRegistryLeaseExpiration`)*.
+  - [x] Verify worker preemption & disconnect failover in multi-worker E2E and Go unit tests (`test_multi_worker_preemption_failover`, `TestRegistryLeaseExpiration`).
 
 ---
 

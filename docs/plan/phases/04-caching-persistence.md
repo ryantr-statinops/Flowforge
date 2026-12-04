@@ -56,7 +56,7 @@ engine/
 
 - [x] **Task 4.5: CLI Tool & Observability (`cli.py`)**
   - [x] Implement `flowforge status`, `lineage`, `logs`, `cache`, and `backfill`.
-  - [ ] Implement `flowforge replay --lineage <ID>` *(deferred post-v0.1.0; provenance exported via `flowforge lineage`)*.
+  - [x] Implement `flowforge replay <workflow_id> [--task <id>] [--inspect]` to inspect provenance and re-run tasks locally.
 
 ---
 
