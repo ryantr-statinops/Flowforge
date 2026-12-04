@@ -53,6 +53,18 @@ class FlowforgeClient:
         """Retrieve content-addressed lineage via GET /v1/workflows/{id}/lineage."""
         return self._request("GET", f"/v1/workflows/{workflow_id}/lineage")
 
+    def get_logs(self, workflow_id: str) -> dict[str, Any]:
+        """Retrieve captured task logs via GET /v1/workflows/{id}/logs."""
+        return self._request("GET", f"/v1/workflows/{workflow_id}/logs")
+
+    def get_cache_stats(self) -> dict[str, Any]:
+        """Fetch Merkle cache statistics via GET /v1/cache/stats."""
+        return self._request("GET", "/v1/cache/stats")
+
+    def clear_cache(self) -> dict[str, Any]:
+        """Clear Merkle cache entries via POST /v1/cache/clear."""
+        return self._request("POST", "/v1/cache/clear")
+
     def _request(self, method: str, path: str, *, content: bytes | None = None) -> dict[str, Any]:
         try:
             resp = self._client.request(method, path, content=content)
