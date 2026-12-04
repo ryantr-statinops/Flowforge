@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib
+import io
 import os
 import queue
 import socket
@@ -104,7 +106,7 @@ class FlowforgeWorker:
                     break
                 lease = msg.get("lease")
                 if isinstance(lease, dict):
-                    self._execute_lease(lease)
+                    self._execute_lease(lease, channel)
         finally:
             self._stop_event.set()
             channel.close()
@@ -130,17 +132,22 @@ class FlowforgeWorker:
                 }
             )
 
-    def _execute_lease(self, lease: dict[str, Any]) -> None:
+    def _execute_lease(self, lease: dict[str, Any], channel: grpc.Channel | None = None) -> None:
         lease_id = str(lease["lease_id"])
+        workflow_id = str(lease.get("workflow_id", ""))
         task_id = str(lease["task_id"])
+        attempt = int(lease.get("attempt", 1))
         entrypoint = str(lease["entrypoint"])
         params_raw = str(lease.get("params_json") or "{}")
         start_ns = time.perf_counter_ns()
+        stdout_buf = io.StringIO()
+        stderr_buf = io.StringIO()
 
         try:
             fn = _resolve_entrypoint(entrypoint)
             params: dict[str, Any] = orjson.loads(params_raw) if params_raw else {}
-            result = fn(**params)
+            with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
+                result = fn(**params)
             elapsed_ms = (time.perf_counter_ns() - start_ns) // 1_000_000
             out_artifacts: dict[str, str] = {}
             if isinstance(result, str):
@@ -174,3 +181,50 @@ class FlowforgeWorker:
                     },
                 }
             )
+        finally:
+            self._flush_logs(
+                channel=channel,
+                workflow_id=workflow_id,
+                task_id=task_id,
+                attempt=attempt,
+                stdout_text=stdout_buf.getvalue(),
+                stderr_text=stderr_buf.getvalue(),
+            )
+
+    def _flush_logs(
+        self,
+        *,
+        channel: grpc.Channel | None,
+        workflow_id: str,
+        task_id: str,
+        attempt: int,
+        stdout_text: str,
+        stderr_text: str,
+    ) -> None:
+        if channel is None or not workflow_id:
+            return
+        chunks: list[dict[str, Any]] = []
+        now_ms = int(time.time() * 1000)
+        for stream_name, text in (("stdout", stdout_text), ("stderr", stderr_text)):
+            for line in text.splitlines():
+                chunks.append(
+                    {
+                        "workflow_id": workflow_id,
+                        "task_id": task_id,
+                        "attempt": attempt,
+                        "timestamp_unix_ms": now_ms,
+                        "stream": stream_name,
+                        "line": line,
+                    }
+                )
+        if not chunks:
+            return
+        try:
+            stream_logs_rpc = channel.stream_unary(
+                "/flowforge.v1.ExecutionService/StreamTaskLogs",
+                request_serializer=_json_serialize,
+                response_deserializer=_json_deserialize,
+            )
+            stream_logs_rpc(iter(chunks))
+        except grpc.RpcError:
+            pass
