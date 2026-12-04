@@ -30,14 +30,27 @@ func main() {
 	merkleCache := cache.NewMerkleCache()
 	manager := scheduler.NewManager(registry, audit, merkleCache)
 
-	walPath := filepath.Join(cfg.ArtifactDir, "flowforge.wal.jsonl")
-	if repo, err := storage.NewFileWALStore(walPath); err == nil {
-		manager.SetRepository(repo)
+	if cfg.DBDriver == "postgres" || cfg.DBDriver == "postgresql" {
+		pgRepo, pgErr := storage.NewPostgresRepository(context.Background(), cfg.DBDSN)
+		if pgErr != nil {
+			logger.Error("failed to initialize Postgres store", slog.String("err", pgErr.Error()))
+			os.Exit(1)
+		}
+		defer pgRepo.Close()
+		manager.SetRepository(pgRepo)
 		if recovered, recErr := manager.Recover(context.Background()); recErr == nil && recovered > 0 {
-			logger.Info("recovered workflows from WAL", slog.Int("count", recovered))
+			logger.Info("recovered workflows from PostgreSQL", slog.Int("count", recovered))
 		}
 	} else {
-		logger.Warn("failed to initialize WAL store, running in-memory", slog.String("err", err.Error()))
+		walPath := filepath.Join(cfg.ArtifactDir, "flowforge.wal.jsonl")
+		if repo, err := storage.NewFileWALStore(walPath); err == nil {
+			manager.SetRepository(repo)
+			if recovered, recErr := manager.Recover(context.Background()); recErr == nil && recovered > 0 {
+				logger.Info("recovered workflows from WAL", slog.Int("count", recovered))
+			}
+		} else {
+			logger.Warn("failed to initialize WAL store, running in-memory", slog.String("err", err.Error()))
+		}
 	}
 
 	metrics := &api.Metrics{}
