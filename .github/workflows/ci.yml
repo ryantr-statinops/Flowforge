@@ -79,3 +79,36 @@ jobs:
           else
             echo "No sdk/python/tests yet, skipping pytest."
           fi
+
+  distributed-e2e:
+    name: Distributed E2E & Proto Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go 1.26
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          cache: true
+
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@v3
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Validate Protobuf Schema
+        run: |
+          sudo apt-get update && sudo apt-get install -y protobuf-compiler
+          protoc -I proto --descriptor_set_out=/dev/null proto/flowforge/v1/engine.proto
+
+      - name: Build Engine and Run Distributed E2E
+        run: |
+          make build
+          cd sdk/python && uv sync --extra dev && uv run pytest tests/test_e2e_distributed.py -v
