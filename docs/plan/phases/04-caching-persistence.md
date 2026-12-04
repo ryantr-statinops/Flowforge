@@ -35,28 +35,28 @@ engine/
 
 ## 3. Granular Task Checklist
 
-- [ ] **Task 4.1: Merkle DAG Hasher (`hasher.go`)**
-  - [ ] Implement `ComputeTaskMerkleHash(codeHash, paramsJSON, envDigest, parentArtifactHashes)`.
-  - [ ] Canonicalize parameter JSON formatting and sort keys.
-  - [ ] Sort parent artifact hashes to guarantee deterministic digest output.
+- [x] **Task 4.1: Merkle DAG Hasher (`merkle.go`)**
+  - [x] Implement `ComputeNodeHash(astHash, paramsJSON, upstreamArtifacts, envTag)`.
+  - [x] Canonicalize parameter JSON formatting and sort keys.
+  - [x] Sort parent artifact hashes to guarantee deterministic digest output.
 
-- [ ] **Task 4.2: In-Memory & Database Cache Registry (`registry.go`)**
-  - [ ] Query cache table prior to task dispatch.
-  - [ ] If hash match exists: mark task `CACHED` in $< 1\text{ms}$, resolve downstream indegrees immediately.
-  - [ ] On task completion: record output artifact hashes and persist to cache index.
+- [x] **Task 4.2: In-Memory & Cache Registry (`merkle.go`)**
+  - [x] Query cache table prior to task dispatch.
+  - [x] If hash match exists: mark task `CACHED` in $< 1\text{ms}$, resolve downstream indegrees immediately.
+  - [x] On task completion: record output artifact hashes and persist to cache index.
 
-- [ ] **Task 4.3: Database State Engine (`db.go`, `sqlite.go`, `postgres.go`)**
-  - [ ] Run automatic migrations creating `workflows`, `tasks`, `task_leases`, `artifacts`, `lineage_events`.
-  - [ ] Implement atomic transactional state transition updates.
-  - [ ] Implement coordinator state re-hydration on startup.
+- [x] **Task 4.3: State Storage Engine (`repo.go`, `postgres.go`)**
+  - [x] Run automatic migrations creating `workflows`, `tasks`, `artifacts`, `task_checkpoints` (plus zero-CGo `FileWALStore` for standalone mode).
+  - [x] Implement atomic state transition updates.
+  - [x] Implement coordinator state re-hydration on startup (`Manager.Recover`).
 
-- [ ] **Task 4.4: Content-Addressed Artifact Storage (`storage.go`, `s3.go`)**
-  - [ ] Upload task output files to content-addressed keys: `artifacts/{checksum}/{filename}`.
-  - [ ] Verify checksum on upload and download.
+- [x] **Task 4.4: Content-Addressed Artifact Storage (`sdk/python/src/flowforge/io/storage.py`)**
+  - [x] Upload task output files to content-addressed keys (`LocalArtifactStore` and `S3ArtifactStore`).
+  - [x] Verify checksum on upload and download.
 
-- [ ] **Task 4.5: CLI Tool & Failure Replay (`flowforge replay`)**
-  - [ ] Implement `flowforge status --workflow <ID>`: print DAG visual state table.
-  - [ ] Implement `flowforge replay --lineage <ID>`: inspect input/output provenance and reproduce task execution locally.
+- [x] **Task 4.5: CLI Tool & Observability (`cli.py`)**
+  - [x] Implement `flowforge status`, `lineage`, `logs`, `cache`, and `backfill`.
+  - [ ] Implement `flowforge replay --lineage <ID>` *(deferred post-v0.1.0; provenance exported via `flowforge lineage`)*.
 
 ---
 
