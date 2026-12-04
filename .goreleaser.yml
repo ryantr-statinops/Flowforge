@@ -1,0 +1,44 @@
+version: 2
+
+project_name: flowforge
+
+before:
+  hooks:
+    - sh -c "cd engine && go mod tidy"
+
+builds:
+  - id: flowforge-engine
+    dir: engine
+    main: ./cmd/engine
+    binary: flowforge-engine
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+
+archives:
+  - id: default
+    format: tar.gz
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - LICENSE
+
+checksum:
+  name_template: "checksums.txt"
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
