@@ -84,6 +84,7 @@ type CoordinatorMessageEnvelope struct {
 type ExecutionServer struct {
 	manager     *scheduler.Manager
 	registry    *scheduler.Registry
+	logs        *LogStore
 	logger      *slog.Logger
 	heartbeatMs int32
 	leaseTTLMs  int32
@@ -100,10 +101,16 @@ func NewExecutionServer(
 	return &ExecutionServer{
 		manager:     manager,
 		registry:    registry,
+		logs:        NewLogStore(),
 		logger:      logger,
 		heartbeatMs: int32(heartbeatInterval.Milliseconds()),
 		leaseTTLMs:  int32(leaseTTL.Milliseconds()),
 	}
+}
+
+// LogStore returns the server's captured task log store.
+func (s *ExecutionServer) LogStore() *LogStore {
+	return s.logs
 }
 
 // NewGRPCServer builds a configured *grpc.Server with the JSON codec and ExecutionService.
@@ -208,6 +215,24 @@ func (s *ExecutionServer) EstablishSession(stream grpc.ServerStream) error {
 	}
 }
 
+// StreamTaskLogs receives client-streamed TaskLogChunk messages from workers.
+func (s *ExecutionServer) StreamTaskLogs(stream grpc.ServerStream) error {
+	var count uint64
+	for {
+		var chunk TaskLogChunk
+		if err := stream.RecvMsg(&chunk); err != nil {
+			if err == io.EOF {
+				return stream.SendMsg(&LogStreamAck{ReceivedChunks: count})
+			}
+			return status.Errorf(codes.Internal, "recv task log chunk: %v", err)
+		}
+		if s.logs != nil {
+			s.logs.Append(chunk)
+		}
+		count++
+	}
+}
+
 var executionServiceDesc = grpc.ServiceDesc{
 	ServiceName: "flowforge.v1.ExecutionService",
 	HandlerType: (*any)(nil),
@@ -230,6 +255,14 @@ var executionServiceDesc = grpc.ServiceDesc{
 				return srv.(*ExecutionServer).EstablishSession(stream)
 			},
 			ServerStreams: true,
+			ClientStreams: true,
+		},
+		{
+			StreamName: "StreamTaskLogs",
+			Handler: func(srv any, stream grpc.ServerStream) error {
+				return srv.(*ExecutionServer).StreamTaskLogs(stream)
+			},
+			ServerStreams: false,
 			ClientStreams: true,
 		},
 	},

@@ -117,3 +117,21 @@ func (c *MerkleCache) Stats() (hits, misses uint64) {
 	defer c.mu.RUnlock()
 	return c.hits, c.misses
 }
+
+// EntryCount returns the number of cached Merkle entries currently in memory.
+func (c *MerkleCache) EntryCount() int {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return len(c.entries)
+}
+
+// Clear removes all cached entries and resets hit/miss counters, returning the cleared count.
+func (c *MerkleCache) Clear() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := len(c.entries)
+	c.entries = make(map[string]CacheEntry)
+	c.hits = 0
+	c.misses = 0
+	return n
+}

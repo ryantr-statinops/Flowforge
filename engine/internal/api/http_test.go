@@ -8,15 +8,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ryantr-statinops/Flowforge/engine/internal/cache"
 	"github.com/ryantr-statinops/Flowforge/engine/internal/extensions"
 	"github.com/ryantr-statinops/Flowforge/engine/internal/scheduler"
 )
 
 func TestHTTPWorkflowLifecycleAndAuth(t *testing.T) {
 	reg := scheduler.NewRegistry(15 * time.Second)
-	mgr := scheduler.NewManager(reg, nil, nil)
+	mc := cache.NewMerkleCache()
+	mgr := scheduler.NewManager(reg, nil, mc)
+	logs := NewLogStore()
 	auth := extensions.TokenAuthProvider{ExpectedToken: "secret-token"}
 	srv := NewHTTPServer(mgr, reg, auth, &Metrics{})
+	srv.SetLogStore(logs)
+	srv.SetCache(mc)
 	handler := srv.Handler()
 
 	// Unauthorized without token
@@ -52,5 +57,32 @@ func TestHTTPWorkflowLifecycleAndAuth(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "flowforge_workflows_submitted_total 1") {
 		t.Fatalf("unexpected metrics response: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Logs endpoint
+	logs.Append(TaskLogChunk{WorkflowID: "wf_http_1", TaskID: "t1", Stream: "stdout", Line: "hello quant"})
+	req = httptest.NewRequest(http.MethodGet, "/v1/workflows/wf_http_1/logs", nil)
+	req.Header.Set("Authorization", "Bearer secret-token")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "hello quant") {
+		t.Fatalf("unexpected logs response: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Cache stats & clear
+	req = httptest.NewRequest(http.MethodGet, "/v1/cache/stats", nil)
+	req.Header.Set("Authorization", "Bearer secret-token")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"entries":0`) {
+		t.Fatalf("unexpected cache stats response: %d %s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/v1/cache/clear", nil)
+	req.Header.Set("Authorization", "Bearer secret-token")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"cleared":0`) {
+		t.Fatalf("unexpected cache clear response: %d %s", rec.Code, rec.Body.String())
 	}
 }

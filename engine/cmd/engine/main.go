@@ -42,14 +42,18 @@ func main() {
 
 	metrics := &api.Metrics{}
 
-	httpSrv := &http.Server{
-		Addr:              cfg.HTTPAddr,
-		Handler:           api.NewHTTPServer(manager, registry, auth, metrics).Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
-
 	execSrv := api.NewExecutionServer(manager, registry, logger, cfg.HeartbeatInterval, cfg.LeaseTTL)
 	grpcSrv := api.NewGRPCServer(execSrv)
+
+	httpAPI := api.NewHTTPServer(manager, registry, auth, metrics)
+	httpAPI.SetLogStore(execSrv.LogStore())
+	httpAPI.SetCache(merkleCache)
+
+	httpSrv := &http.Server{
+		Addr:              cfg.HTTPAddr,
+		Handler:           httpAPI.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
 
 	grpcLis, err := net.Listen("tcp", cfg.GRPCAddr)
 	if err != nil {

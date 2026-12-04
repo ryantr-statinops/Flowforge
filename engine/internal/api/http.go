@@ -19,12 +19,21 @@ type Metrics struct {
 	TasksDispatched    atomic.Uint64
 }
 
+// CacheAdmin exposes Merkle cache inspection and eviction operations.
+type CacheAdmin interface {
+	Stats() (hits, misses uint64)
+	EntryCount() int
+	Clear() int
+}
+
 // HTTPServer exposes the Coordinator REST API and Prometheus metrics endpoint.
 type HTTPServer struct {
 	manager  *scheduler.Manager
 	registry *scheduler.Registry
 	auth     extensions.AuthProvider
 	metrics  *Metrics
+	logs     *LogStore
+	cache    CacheAdmin
 }
 
 // NewHTTPServer constructs an HTTPServer wired to the scheduler and auth provider.
@@ -45,6 +54,16 @@ func NewHTTPServer(
 	}
 }
 
+// SetLogStore attaches a LogStore for serving workflow task logs.
+func (s *HTTPServer) SetLogStore(logs *LogStore) {
+	s.logs = logs
+}
+
+// SetCache attaches a CacheAdmin for serving cache stats and clear endpoints.
+func (s *HTTPServer) SetCache(cache CacheAdmin) {
+	s.cache = cache
+}
+
 // Handler returns the configured http.Handler with auth middleware.
 func (s *HTTPServer) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -54,6 +73,9 @@ func (s *HTTPServer) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/workflows/{id}", s.withAuth(s.handleGetWorkflow))
 	mux.HandleFunc("POST /v1/workflows/{id}/cancel", s.withAuth(s.handleCancelWorkflow))
 	mux.HandleFunc("GET /v1/workflows/{id}/lineage", s.withAuth(s.handleGetLineage))
+	mux.HandleFunc("GET /v1/workflows/{id}/logs", s.withAuth(s.handleGetLogs))
+	mux.HandleFunc("GET /v1/cache/stats", s.withAuth(s.handleCacheStats))
+	mux.HandleFunc("POST /v1/cache/clear", s.withAuth(s.handleCacheClear))
 	return mux
 }
 
@@ -156,6 +178,45 @@ func (s *HTTPServer) handleGetLineage(w http.ResponseWriter, r *http.Request) {
 		"partition_key": snap.PartitionKey,
 		"status":        snap.Status,
 		"tasks":         snap.Tasks,
+	})
+}
+
+func (s *HTTPServer) handleGetLogs(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, ok := s.manager.GetWorkflow(id); !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "workflow not found"})
+		return
+	}
+	logs := []TaskLogChunk{}
+	if s.logs != nil {
+		logs = s.logs.List(id)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"workflow_id": id,
+		"logs":        logs,
+	})
+}
+
+func (s *HTTPServer) handleCacheStats(w http.ResponseWriter, _ *http.Request) {
+	if s.cache == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"entries": 0, "hits": 0, "misses": 0})
+		return
+	}
+	hits, misses := s.cache.Stats()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"entries": s.cache.EntryCount(),
+		"hits":    hits,
+		"misses":  misses,
+	})
+}
+
+func (s *HTTPServer) handleCacheClear(w http.ResponseWriter, _ *http.Request) {
+	cleared := 0
+	if s.cache != nil {
+		cleared = s.cache.Clear()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"cleared": cleared,
 	})
 }
 
