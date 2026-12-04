@@ -134,3 +134,116 @@ def test_distributed_engine_worker_e2e(tmp_path: Path, monkeypatch: pytest.Monke
             proc.wait(timeout=3.0)
         except subprocess.TimeoutExpired:
             proc.kill()
+
+
+@pytest.mark.skipif(
+    not ENGINE_BIN.exists(), reason="bin/flowforge-engine not built; run make build"
+)
+def test_multi_worker_preemption_failover(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    marker = tmp_path / "started.flag"
+    task_mod = tmp_path / "failover_tasks.py"
+    task_mod.write_text(
+        "\n".join(
+            [
+                "import time",
+                "from pathlib import Path",
+                "from flowforge import task",
+                "",
+                "@task(cache=False)",
+                "def long_pricing(flag_path: str) -> str:",
+                "    p = Path(flag_path)",
+                "    first_run = not p.exists()",
+                "    p.write_text('started', encoding='utf-8')",
+                "    if first_run:",
+                "        time.sleep(2.0)",
+                "    return 'settled'",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    http_port = _free_port()
+    grpc_port = _free_port()
+    env = os.environ.copy()
+    env["FLOWFORGE_HTTP_ADDR"] = f"127.0.0.1:{http_port}"
+    env["FLOWFORGE_GRPC_ADDR"] = f"127.0.0.1:{grpc_port}"
+    env["FLOWFORGE_ARTIFACT_DIR"] = str(tmp_path / "artifacts")
+    env.pop("FLOWFORGE_AUTH_TOKEN", None)
+
+    proc = subprocess.Popen(
+        [str(ENGINE_BIN)],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    w1: FlowforgeWorker | None = None
+    w2: FlowforgeWorker | None = None
+    t1: threading.Thread | None = None
+    t2: threading.Thread | None = None
+
+    try:
+        http_url = f"http://127.0.0.1:{http_port}"
+        deadline = time.monotonic() + 10.0
+        while time.monotonic() < deadline:
+            try:
+                if httpx.get(f"{http_url}/healthz", timeout=0.5).status_code == 200:
+                    break
+            except httpx.HTTPError:
+                time.sleep(0.05)
+        else:
+            pytest.fail("Go engine did not become healthy in time")
+
+        w1 = FlowforgeWorker(coordinator_addr=f"127.0.0.1:{grpc_port}", worker_id="w1", cpu_cores=2)
+        t1 = threading.Thread(target=w1.run_forever, daemon=True)
+        t1.start()
+
+        import importlib
+
+        sys.modules.pop("failover_tasks", None)
+        mod = importlib.import_module("failover_tasks")
+
+        @workflow(name="failover_wf")
+        def wf(flag_path: str = str(marker)) -> str:
+            return mod.long_pricing(flag_path)  # type: ignore[no-any-return]
+
+        cfg = FlowforgeConfig(
+            coordinator_http_url=http_url, coordinator_grpc_addr=f"127.0.0.1:{grpc_port}"
+        )
+        with FlowforgeClient(cfg) as client:
+            spec = wf.compile(flag_path=str(marker))
+            wf_id = client.submit_workflow(spec)["workflow_id"]
+
+            for _ in range(100):
+                if marker.exists():
+                    break
+                time.sleep(0.05)
+            assert marker.exists(), "worker 1 did not start task in time"
+
+            # Start backup worker w2, then preempt w1 immediately.
+            w2 = FlowforgeWorker(
+                coordinator_addr=f"127.0.0.1:{grpc_port}", worker_id="w2", cpu_cores=2
+            )
+            t2 = threading.Thread(target=w2.run_forever, daemon=True)
+            t2.start()
+            time.sleep(0.1)
+            w1.preempt_and_stop()
+
+            for _ in range(100):
+                st = client.get_workflow(wf_id)
+                if st["status"] in ("COMPLETED", "FAILED"):
+                    break
+                time.sleep(0.05)
+            assert st["status"] == "COMPLETED"
+    finally:
+        for w in (w1, w2):
+            if w is not None:
+                w.stop()
+        for t in (t1, t2):
+            if t is not None:
+                t.join(timeout=2.0)
+        proc.terminate()
+        try:
+            proc.wait(timeout=3.0)
+        except subprocess.TimeoutExpired:
+            proc.kill()

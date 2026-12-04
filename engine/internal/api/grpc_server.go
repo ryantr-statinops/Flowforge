@@ -162,7 +162,7 @@ func (s *ExecutionServer) EstablishSession(stream grpc.ServerStream) error {
 				_ = s.manager.HandleTaskReport(context.Background(), scheduler.TaskReport{
 					LeaseID:      lease.LeaseID,
 					TaskID:       lease.TaskID,
-					Status:       "FAILED",
+					Status:       "PREEMPTED",
 					ErrorMessage: "worker disconnected",
 				})
 			}

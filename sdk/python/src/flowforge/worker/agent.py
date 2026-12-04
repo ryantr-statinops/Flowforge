@@ -134,7 +134,7 @@ class FlowforgeWorker:
             channel.close()
 
     def _outbound_iter(self) -> Iterator[dict[str, Any]]:
-        while not self._stop_event.is_set():
+        while True:
             item = self._outbound.get()
             if item is None:
                 break
