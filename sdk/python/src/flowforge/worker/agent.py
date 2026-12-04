@@ -7,7 +7,9 @@ import importlib
 import io
 import os
 import queue
+import signal
 import socket
+import subprocess
 import threading
 import time
 import uuid
@@ -18,6 +20,7 @@ import grpc  # type: ignore[import-untyped]
 import orjson
 
 from flowforge.exceptions import QualityGateError
+from flowforge.worker.sandbox import run_in_subprocess
 
 
 def _json_serialize(payload: dict[str, Any]) -> bytes:
@@ -51,12 +54,17 @@ class FlowforgeWorker:
         worker_id: str | None = None,
         cpu_cores: int | None = None,
         memory_mb: int = 4096,
+        isolate_subprocess: bool = True,
     ) -> None:
         self.coordinator_addr = coordinator_addr
         self.worker_id = worker_id or f"worker_{uuid.uuid4().hex[:8]}"
         self.cpu_cores = cpu_cores or (os.cpu_count() or 2)
         self.memory_mb = memory_mb
+        self.isolate_subprocess = isolate_subprocess
         self._stop_event = threading.Event()
+        self._preempted = threading.Event()
+        self._active_lock = threading.Lock()
+        self._active_proc: subprocess.Popen[str] | None = None
         self._outbound: queue.Queue[dict[str, Any] | None] = queue.Queue()
 
     def stop(self) -> None:
@@ -64,8 +72,22 @@ class FlowforgeWorker:
         self._stop_event.set()
         self._outbound.put(None)
 
+    def preempt_and_stop(self) -> None:
+        """Terminate any active task subprocess, emit PREEMPTED, and stop the worker."""
+        self._preempted.set()
+        with self._active_lock:
+            proc = self._active_proc
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+        else:
+            self.stop()
+
     def run_forever(self) -> None:
         """Register with the Coordinator and process leased tasks until stopped."""
+        if threading.current_thread() is threading.main_thread():
+            signal.signal(signal.SIGTERM, lambda *_: self.preempt_and_stop())
+            signal.signal(signal.SIGINT, lambda *_: self.preempt_and_stop())
+
         channel = grpc.insecure_channel(self.coordinator_addr)
         try:
             register_rpc = channel.unary_unary(
@@ -140,9 +162,85 @@ class FlowforgeWorker:
         entrypoint = str(lease["entrypoint"])
         params_raw = str(lease.get("params_json") or "{}")
         start_ns = time.perf_counter_ns()
+        stdout_text = ""
+        stderr_text = ""
+
+        if self.isolate_subprocess:
+
+            def _on_spawn(proc: subprocess.Popen[str]) -> None:
+                with self._active_lock:
+                    self._active_proc = proc
+
+            res = run_in_subprocess(entrypoint, params_raw, on_spawn=_on_spawn)
+            with self._active_lock:
+                self._active_proc = None
+
+            elapsed_ms = (time.perf_counter_ns() - start_ns) // 1_000_000
+            stdout_text = res.stdout
+            stderr_text = res.stderr
+
+            if res.preempted or self._preempted.is_set():
+                self._outbound.put(
+                    {
+                        "worker_id": self.worker_id,
+                        "completion": {
+                            "lease_id": lease_id,
+                            "task_id": task_id,
+                            "status": "PREEMPTED",
+                            "error_message": res.error_message or "worker preempted",
+                            "execution_time_ms": elapsed_ms,
+                        },
+                    }
+                )
+                self._flush_logs(
+                    channel=channel,
+                    workflow_id=workflow_id,
+                    task_id=task_id,
+                    attempt=attempt,
+                    stdout_text=stdout_text,
+                    stderr_text=stderr_text,
+                )
+                self.stop()
+                return
+
+            if res.ok:
+                self._outbound.put(
+                    {
+                        "worker_id": self.worker_id,
+                        "completion": {
+                            "lease_id": lease_id,
+                            "task_id": task_id,
+                            "status": "SUCCESS",
+                            "execution_time_ms": elapsed_ms,
+                            "output_artifacts": res.output_artifacts,
+                        },
+                    }
+                )
+            else:
+                self._outbound.put(
+                    {
+                        "worker_id": self.worker_id,
+                        "completion": {
+                            "lease_id": lease_id,
+                            "task_id": task_id,
+                            "status": "FAILED",
+                            "error_message": res.error_message,
+                            "execution_time_ms": elapsed_ms,
+                        },
+                    }
+                )
+            self._flush_logs(
+                channel=channel,
+                workflow_id=workflow_id,
+                task_id=task_id,
+                attempt=attempt,
+                stdout_text=stdout_text,
+                stderr_text=stderr_text,
+            )
+            return
+
         stdout_buf = io.StringIO()
         stderr_buf = io.StringIO()
-
         try:
             fn = _resolve_entrypoint(entrypoint)
             params: dict[str, Any] = orjson.loads(params_raw) if params_raw else {}

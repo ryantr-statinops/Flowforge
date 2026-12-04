@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -56,12 +57,20 @@ def run_in_subprocess(
         result_path = Path(tf.name)
 
     payload = json.dumps({"entrypoint": entrypoint, "params_json": params_json})
+    env = os.environ.copy()
+    existing_pp = env.get("PYTHONPATH", "")
+    extra_paths = [p for p in sys.path if p]
+    if existing_pp:
+        extra_paths.append(existing_pp)
+    env["PYTHONPATH"] = os.pathsep.join(dict.fromkeys(extra_paths))
+
     proc = subprocess.Popen(
         [sys.executable, "-m", "flowforge.worker.sandbox", "--result-file", str(result_path)],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        env=env,
     )
     if on_spawn is not None:
         on_spawn(proc)
