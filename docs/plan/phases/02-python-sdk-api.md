@@ -38,28 +38,28 @@ engine/
 
 ## 3. Granular Task Checklist
 
-- [ ] **Task 2.1: Python SDK Task & Workflow Decorators (`task.py`, `workflow.py`)**
-  - [ ] Implement `@task(name, resources, cache, retries, timeout)` decorator.
-  - [ ] Implement `@workflow(name, concurrency_limit)` decorator.
-  - [ ] Support implicit dependency tracking via function return value passing.
+- [x] **Task 2.1: Python SDK Task & Workflow Decorators (`decorators.py`)**
+  - [x] Implement `@task(name, resources, cache, retries, timeout)` decorator.
+  - [x] Implement `@workflow(name, concurrency_limit)` decorator.
+  - [x] Support implicit dependency tracking via function return value passing.
 
-- [ ] **Task 2.2: AST Code Normalizer & Hasher (`ast_hasher.py`)**
-  - [ ] Parse target task function via `inspect.getsource()` and `ast.parse()`.
-  - [ ] Strip comments, docstrings, and extraneous whitespace.
-  - [ ] Generate deterministic SHA-256 hash of normalized AST bytecode.
+- [x] **Task 2.2: AST Code Normalizer & Hasher (`hashing.py`)**
+  - [x] Parse target task function via `inspect.getsource()` and `ast.parse()`.
+  - [x] Strip comments, docstrings, and extraneous whitespace.
+  - [x] Generate deterministic SHA-256 hash of normalized AST bytecode.
 
-- [ ] **Task 2.3: In-Process Local Runner (`local_runner.py`)**
-  - [ ] Implement pure-Python topological execution runner.
-  - [ ] Allow workflows to execute directly within standard `pytest` test suites without external services.
+- [x] **Task 2.3: In-Process Local Runner (`runner/local.py`)**
+  - [x] Implement pure-Python topological execution runner.
+  - [x] Allow workflows to execute directly within standard `pytest` test suites without external services.
 
-- [ ] **Task 2.4: JSON Schema Serialization (`serializer.py`)**
-  - [ ] Compile Python DAG object into canonical JSON matching `docs/specs/04-data-model-and-schema.md`.
+- [x] **Task 2.4: JSON Schema Serialization (`models.py`)**
+  - [x] Compile Python DAG object into canonical JSON matching `docs/specs/04-data-model-and-schema.md`.
 
-- [ ] **Task 2.5: Go Coordinator Ingestion API (`handler.go`, `validator.go`)**
-  - [ ] Implement HTTP server (`POST /v1/workflows`, `GET /v1/workflows/{id}`).
-  - [ ] Validate JSON schema against payload.
-  - [ ] Reconstruct `graph.Graph` from JSON tasks and validate via Phase 01 `TopologicalSort()`.
-  - [ ] Return descriptive HTTP 400 with cycle trace if a cycle exists.
+- [x] **Task 2.5: Go Coordinator Ingestion API (`http.go`)**
+  - [x] Implement HTTP server (`POST /v1/workflows`, `GET /v1/workflows/{id}`).
+  - [x] Validate JSON schema against payload.
+  - [x] Reconstruct `graph.Graph` from JSON tasks and validate via Phase 01 `TopologicalSort()`.
+  - [x] Return descriptive HTTP 400 with cycle trace if a cycle exists.
 
 ---
 
