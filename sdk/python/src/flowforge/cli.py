@@ -14,6 +14,7 @@ from flowforge.client import FlowforgeClient
 from flowforge.decorators import WorkflowWrapper
 from flowforge.finance import Partition
 from flowforge.worker import FlowforgeWorker
+from flowforge.worker.sandbox import run_in_subprocess
 
 
 def _load_workflow(target: str) -> WorkflowWrapper[..., Any]:
@@ -70,6 +71,20 @@ def _run_backfill(
     return {"mode": "remote", "total_partitions": len(runs), "runs": runs}
 
 
+def _select_replay_task(tasks: list[dict[str, Any]], task_id: str | None) -> dict[str, Any]:
+    if not tasks:
+        raise ValueError("Workflow lineage contains no tasks to replay")
+    if task_id is not None:
+        for t in tasks:
+            if t.get("task_id") == task_id:
+                return t
+        raise ValueError(f"Task '{task_id}' not found in workflow lineage")
+    for t in tasks:
+        if t.get("status") == "FAILED":
+            return t
+    return tasks[0]
+
+
 def main(argv: list[str] | None = None) -> int:
     """Entrypoint for the `flowforge` CLI."""
     parser = argparse.ArgumentParser(prog="flowforge", description="Flowforge OSS CLI")
@@ -95,6 +110,13 @@ def main(argv: list[str] | None = None) -> int:
 
     lin_p = sub.add_parser("lineage", help="Export Merkle artifact lineage")
     lin_p.add_argument("workflow_id", help="Workflow run ID")
+
+    rep_p = sub.add_parser("replay", help="Inspect lineage or replay a task locally")
+    rep_p.add_argument("workflow_id", help="Workflow run ID")
+    rep_p.add_argument("--task", default=None, help="Specific task_id to replay")
+    rep_p.add_argument(
+        "--inspect", action="store_true", help="Only print provenance without executing"
+    )
 
     log_p = sub.add_parser("logs", help="Fetch captured workflow task logs")
     log_p.add_argument("workflow_id", help="Workflow run ID")
@@ -142,6 +164,31 @@ def main(argv: list[str] | None = None) -> int:
             res = client.get_workflow(args.workflow_id)
         elif args.command == "lineage":
             res = client.get_lineage(args.workflow_id)
+        elif args.command == "replay":
+            lineage = client.get_lineage(args.workflow_id)
+            if args.inspect:
+                res = lineage
+            else:
+                tasks: list[dict[str, Any]] = list(lineage.get("tasks") or [])
+                target_task = _select_replay_task(tasks, args.task)
+                entrypoint = str(target_task.get("entrypoint", ""))
+                if not entrypoint:
+                    raise ValueError(
+                        f"Task '{target_task.get('task_id')}' has no recorded entrypoint"
+                    )
+                params_json = json.dumps(target_task.get("params") or {})
+                sb = run_in_subprocess(entrypoint, params_json)
+                res = {
+                    "workflow_id": args.workflow_id,
+                    "task_id": target_task.get("task_id"),
+                    "ok": sb.ok,
+                    "output_artifacts": sb.output_artifacts,
+                    "stdout": sb.stdout,
+                    "stderr": sb.stderr,
+                    "error_message": sb.error_message,
+                }
+                print(json.dumps(res, indent=2, default=str))
+                return 0 if sb.ok else 1
         elif args.command == "logs":
             res = client.get_logs(args.workflow_id)
         elif args.command == "cancel":

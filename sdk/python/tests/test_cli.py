@@ -101,3 +101,60 @@ def test_cli_backfill_invalid_date_range() -> None:
         from flowforge.cli import _date_range
 
         _date_range("2026-12-05", "2026-12-01")
+
+
+def test_cli_replay_inspect_and_execute(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    mod_file = tmp_path / "replay_mod.py"
+    mod_file.write_text(
+        "\n".join(
+            [
+                "from flowforge import task",
+                "",
+                "@task()",
+                "def calc_var(alpha: float) -> float:",
+                '    print("replaying calc_var")',
+                "    return alpha * 10.0",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    lineage_payload = {
+        "workflow_id": "wf-rep-1",
+        "status": "FAILED",
+        "tasks": [
+            {
+                "task_id": "calc_var",
+                "entrypoint": "replay_mod:calc_var",
+                "params": {"alpha": 0.5},
+                "status": "FAILED",
+            }
+        ],
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/workflows/wf-rep-1/lineage":
+            return httpx.Response(200, json=lineage_payload)
+        return httpx.Response(404, json={"error": "not found"})
+
+    transport = httpx.MockTransport(handler)
+    orig_client_cls = httpx.Client
+
+    def mock_client(*args: Any, **kwargs: Any) -> httpx.Client:
+        kwargs["transport"] = transport
+        return orig_client_cls(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "Client", mock_client)
+
+    assert main(["replay", "wf-rep-1", "--inspect"]) == 0
+    inspected = json.loads(capsys.readouterr().out)
+    assert inspected["workflow_id"] == "wf-rep-1"
+
+    assert main(["replay", "wf-rep-1"]) == 0
+    replayed = json.loads(capsys.readouterr().out)
+    assert replayed["ok"] is True
+    assert replayed["task_id"] == "calc_var"
+    assert "replaying calc_var" in replayed["stdout"]
