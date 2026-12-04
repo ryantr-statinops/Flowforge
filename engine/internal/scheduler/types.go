@@ -84,10 +84,12 @@ type TaskReport struct {
 
 // TaskSnapshot represents the observable state of a task inside a workflow run.
 type TaskSnapshot struct {
-	TaskID       string `json:"task_id"`
-	Status       string `json:"status"`
-	Attempts     int    `json:"attempts"`
-	ErrorMessage string `json:"error_message,omitempty"`
+	TaskID       string          `json:"task_id"`
+	Entrypoint   string          `json:"entrypoint,omitempty"`
+	Params       json.RawMessage `json:"params,omitempty"`
+	Status       string          `json:"status"`
+	Attempts     int             `json:"attempts"`
+	ErrorMessage string          `json:"error_message,omitempty"`
 }
 
 // WorkflowSnapshot represents the observable state of a workflow run.

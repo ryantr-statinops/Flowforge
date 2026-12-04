@@ -388,6 +388,8 @@ func (m *Manager) GetWorkflow(workflowID string) (*WorkflowSnapshot, bool) {
 		st, _ := run.state.NodeStatus(graph.NodeID(i))
 		snapshots[i] = TaskSnapshot{
 			TaskID:       tr.spec.TaskID,
+			Entrypoint:   tr.spec.Entrypoint,
+			Params:       tr.spec.Params,
 			Status:       nodeStateString(st),
 			Attempts:     tr.attempts,
 			ErrorMessage: tr.errMsg,
