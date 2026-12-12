@@ -23,6 +23,8 @@ Flowforge adheres strictly to three development principles:
 docs/plan/
 ├── README.md               # [You Are Here] Planning governance and methodology
 ├── roadmap.md              # High-level 5-Phase timeline and release targets
+├── showcase/               # Showcase and career roadmap for public portfolio
+│   └── README.md           # Release, demo, data depth, reliability, storytelling
 └── phases/                 # Phase-by-phase execution worklogs and acceptance criteria
     ├── README.md           # Phase template, verification standards, and DoD framework
     ├── 01-graph-core-dsa.md# Sprint 1: Pure DSA graph core package
