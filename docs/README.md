@@ -35,6 +35,8 @@ docs/
 ├── plan/                          # Implementation Roadmap & Engineering Phases
 │   ├── README.md                  # Planning governance and execution methodology
 │   ├── roadmap.md                 # 5-Phase overall roadmap and timeline
+│   ├── showcase/                  # Showcase and career roadmap for public portfolio
+│   │   └── README.md              # Release, demo, data depth, reliability, storytelling
 │   └── phases/                    # Detailed phase worklogs and Definition of Done
 │       ├── README.md              # Phase execution standards and test matrices
 │       ├── 01-graph-core-dsa.md   # Phase 01: Go Graph package and 100K benchmarks
