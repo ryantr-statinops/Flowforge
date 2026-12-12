@@ -34,3 +34,9 @@ To guarantee engineering excellence throughout the repository lifecycle:
 * **Go Core:** Formatted with `gofmt`, checked with `golangci-lint` (strict), tested with `-race` flag enabled on every CI run.
 * **Python SDK:** Formatted with `ruff`, strictly type-checked with `mypy --strict`, verified across Python 3.10, 3.11, and 3.12.
 * **Test Coverage:** Minimum 85% branch coverage required for all core packages before merging into `main`.
+
+---
+
+## 5. Post-v0.1.0 Showcase Track
+
+The five phases above cover the engineering milestone. The [Showcase & Career Roadmap](showcase/README.md) covers the next track: release packaging, a runnable demo, data-engineering depth, operational reliability, reproducible benchmarks, and public storytelling.
