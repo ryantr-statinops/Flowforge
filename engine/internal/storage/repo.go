@@ -67,7 +67,9 @@ func NewFileWALStore(path string) (*FileWALStore, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open wal file: %w", err)
 	}
-	_ = f.Close()
+	if err := f.Close(); err != nil {
+		return nil, fmt.Errorf("close wal file: %w", err)
+	}
 	return &FileWALStore{path: path}, nil
 }
 
@@ -92,7 +94,7 @@ func (s *FileWALStore) SaveTaskCheckpoint(_ context.Context, cp TaskCheckpoint) 
 }
 
 // LoadAllWorkflows replays the WAL to reconstruct the latest state of all workflows and tasks.
-func (s *FileWALStore) LoadAllWorkflows(_ context.Context) ([]WorkflowRecord, map[string][]TaskCheckpoint, error) {
+func (s *FileWALStore) LoadAllWorkflows(_ context.Context) (workflows []WorkflowRecord, checkpoints map[string][]TaskCheckpoint, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -103,7 +105,11 @@ func (s *FileWALStore) LoadAllWorkflows(_ context.Context) ([]WorkflowRecord, ma
 		}
 		return nil, nil, fmt.Errorf("open wal for replay: %w", err)
 	}
-	defer f.Close()
+	defer func() {
+		if closeErr := f.Close(); closeErr != nil && err == nil {
+			err = fmt.Errorf("close wal for replay: %w", closeErr)
+		}
+	}()
 
 	wfMap := make(map[string]WorkflowRecord)
 	wfOrder := make([]string, 0)
@@ -149,8 +155,8 @@ func (s *FileWALStore) LoadAllWorkflows(_ context.Context) ([]WorkflowRecord, ma
 		return nil, nil, fmt.Errorf("scan wal: %w", err)
 	}
 
-	workflows := make([]WorkflowRecord, 0, len(wfOrder))
-	checkpoints := make(map[string][]TaskCheckpoint, len(wfOrder))
+	workflows = make([]WorkflowRecord, 0, len(wfOrder))
+	checkpoints = make(map[string][]TaskCheckpoint, len(wfOrder))
 	for _, id := range wfOrder {
 		workflows = append(workflows, wfMap[id])
 		for _, cp := range taskMap[id] {
@@ -160,7 +166,7 @@ func (s *FileWALStore) LoadAllWorkflows(_ context.Context) ([]WorkflowRecord, ma
 	return workflows, checkpoints, nil
 }
 
-func (s *FileWALStore) append(entry walEntry) error {
+func (s *FileWALStore) append(entry walEntry) (err error) {
 	data, err := json.Marshal(entry)
 	if err != nil {
 		return fmt.Errorf("marshal wal entry: %w", err)
@@ -174,7 +180,11 @@ func (s *FileWALStore) append(entry walEntry) error {
 	if err != nil {
 		return fmt.Errorf("open wal append: %w", err)
 	}
-	defer f.Close()
+	defer func() {
+		if closeErr := f.Close(); closeErr != nil && err == nil {
+			err = fmt.Errorf("close wal append: %w", closeErr)
+		}
+	}()
 
 	if _, err := f.Write(data); err != nil {
 		return fmt.Errorf("write wal entry: %w", err)

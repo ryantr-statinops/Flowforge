@@ -202,7 +202,9 @@ func (r *PostgresRepository) LoadAllWorkflows(ctx context.Context) ([]WorkflowRe
 			return nil, nil, fmt.Errorf("scan task checkpoint: %w", scanErr)
 		}
 		if artifactsRaw != "" && artifactsRaw != "null" {
-			_ = json.Unmarshal([]byte(artifactsRaw), &cp.OutputArtifacts)
+			if err := json.Unmarshal([]byte(artifactsRaw), &cp.OutputArtifacts); err != nil {
+				return nil, nil, fmt.Errorf("unmarshal task artifacts: %w", err)
+			}
 		}
 		checkpoints[cp.WorkflowID] = append(checkpoints[cp.WorkflowID], cp)
 	}
