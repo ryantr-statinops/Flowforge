@@ -39,19 +39,19 @@ func (JSONCodec) Name() string {
 type WorkerRegistrationRequest struct {
 	WorkerID      string   `json:"worker_id"`
 	Hostname      string   `json:"hostname"`
-	TotalCPUCores int32    `json:"total_cpu_cores"`
-	TotalMemoryMB int64    `json:"total_memory_mb"`
-	GPUAvailable  bool     `json:"gpu_available"`
-	Tags          []string `json:"tags,omitempty"`
 	Version       string   `json:"version"`
+	Tags          []string `json:"tags,omitempty"`
+	TotalMemoryMB int64    `json:"total_memory_mb"`
+	TotalCPUCores int32    `json:"total_cpu_cores"`
+	GPUAvailable  bool     `json:"gpu_available"`
 }
 
 // WorkerRegistrationResponse mirrors proto WorkerRegistrationResponse.
 type WorkerRegistrationResponse struct {
-	Accepted            bool   `json:"accepted"`
+	RejectReason        string `json:"reject_reason,omitempty"`
 	HeartbeatIntervalMs int32  `json:"heartbeat_interval_ms"`
 	LeaseTTLMs          int32  `json:"lease_ttl_ms"`
-	RejectReason        string `json:"reject_reason,omitempty"`
+	Accepted            bool   `json:"accepted"`
 }
 
 // HeartbeatPayload mirrors proto Heartbeat.
@@ -64,9 +64,9 @@ type HeartbeatPayload struct {
 
 // WorkerMessageEnvelope mirrors proto WorkerMessage.
 type WorkerMessageEnvelope struct {
-	WorkerID   string                `json:"worker_id"`
 	Heartbeat  *HeartbeatPayload     `json:"heartbeat,omitempty"`
 	Completion *scheduler.TaskReport `json:"completion,omitempty"`
+	WorkerID   string                `json:"worker_id"`
 }
 
 // HeartbeatAckPayload mirrors proto HeartbeatAck.

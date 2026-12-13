@@ -13,25 +13,25 @@ import (
 
 // WorkflowRecord is the persistent checkpoint of a workflow run.
 type WorkflowRecord struct {
+	CreatedAt    time.Time  `json:"created_at"`
+	FinishedAt   *time.Time `json:"finished_at,omitempty"`
 	WorkflowID   string     `json:"workflow_id"`
 	Name         string     `json:"name"`
 	Version      string     `json:"version"`
 	PartitionKey string     `json:"partition_key,omitempty"`
 	Status       string     `json:"status"`
 	RawSpecJSON  string     `json:"raw_spec_json"`
-	CreatedAt    time.Time  `json:"created_at"`
-	FinishedAt   *time.Time `json:"finished_at,omitempty"`
 }
 
 // TaskCheckpoint records a durable task state transition.
 type TaskCheckpoint struct {
+	OutputArtifacts map[string]string `json:"output_artifacts,omitempty"`
 	WorkflowID      string            `json:"workflow_id"`
 	TaskID          string            `json:"task_id"`
 	Status          string            `json:"status"`
 	MerkleHash      string            `json:"merkle_hash,omitempty"`
-	Attempts        int               `json:"attempts"`
 	ErrorMessage    string            `json:"error_message,omitempty"`
-	OutputArtifacts map[string]string `json:"output_artifacts,omitempty"`
+	Attempts        int               `json:"attempts"`
 }
 
 // Repository defines the persistence contract for workflow state and recovery.
@@ -43,18 +43,18 @@ type Repository interface {
 }
 
 type walEntry struct {
-	Kind       string          `json:"kind"` // "workflow", "workflow_status", "task"
 	Workflow   *WorkflowRecord `json:"workflow,omitempty"`
-	WorkflowID string          `json:"workflow_id,omitempty"`
-	Status     string          `json:"status,omitempty"`
 	FinishedAt *time.Time      `json:"finished_at,omitempty"`
 	Task       *TaskCheckpoint `json:"task,omitempty"`
+	Kind       string          `json:"kind"`
+	WorkflowID string          `json:"workflow_id,omitempty"`
+	Status     string          `json:"status,omitempty"`
 }
 
 // FileWALStore provides a zero-CGo, crash-safe append-only WAL for standalone Coordinator mode.
 type FileWALStore struct {
-	mu   sync.Mutex
 	path string
+	mu   sync.Mutex
 }
 
 // NewFileWALStore creates or opens a WAL file at path.

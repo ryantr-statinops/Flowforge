@@ -24,20 +24,20 @@ var (
 )
 
 type taskRuntime struct {
+	errMsg   string
 	spec     TaskSubmission
 	attempts int
-	errMsg   string
 }
 
 type workflowRun struct {
-	sub        WorkflowSubmission
+	createdAt  time.Time
 	dag        *graph.DAG
 	state      *graph.ExecutionState
-	tasks      []taskRuntime
-	artifacts  map[string]map[string]string // task_id -> artifact_name -> uri/hash
-	status     string
-	createdAt  time.Time
+	artifacts  map[string]map[string]string
 	finishedAt *time.Time
+	status     string
+	tasks      []taskRuntime
+	sub        WorkflowSubmission
 	cancelled  bool
 }
 
@@ -49,15 +49,15 @@ type CacheEvaluator interface {
 
 // Manager coordinates reactive in-memory DAG execution and worker task leasing.
 type Manager struct {
-	registry   *Registry
 	audit      extensions.AuditLogger
 	cacheEval  CacheEvaluator
 	repo       storage.Repository
-	mu         sync.RWMutex
+	registry   *Registry
 	runs       map[string]*workflowRun
+	dispatchCh chan struct{}
 	activeIDs  []string
 	leaseSeq   atomic.Uint64
-	dispatchCh chan struct{}
+	mu         sync.RWMutex
 }
 
 // NewManager creates a reactive Manager backed by the given Registry and AuditLogger.

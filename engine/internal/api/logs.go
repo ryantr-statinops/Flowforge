@@ -8,10 +8,10 @@ const maxLogsPerWorkflow = 10000
 type TaskLogChunk struct {
 	WorkflowID      string `json:"workflow_id"`
 	TaskID          string `json:"task_id"`
-	Attempt         int32  `json:"attempt"`
-	TimestampUnixMs int64  `json:"timestamp_unix_ms"`
 	Stream          string `json:"stream"`
 	Line            string `json:"line"`
+	TimestampUnixMs int64  `json:"timestamp_unix_ms"`
+	Attempt         int32  `json:"attempt"`
 }
 
 // LogStreamAck mirrors proto LogStreamAck returned after client-streaming task logs.
@@ -21,8 +21,8 @@ type LogStreamAck struct {
 
 // LogStore maintains bounded in-memory task log chunks indexed by workflow_id.
 type LogStore struct {
-	mu   sync.RWMutex
 	logs map[string][]TaskLogChunk
+	mu   sync.RWMutex
 }
 
 // NewLogStore constructs an empty LogStore.

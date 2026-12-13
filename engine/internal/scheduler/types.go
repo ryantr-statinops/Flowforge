@@ -7,8 +7,8 @@ import (
 
 // ResourceSpec describes hardware requirements for a task.
 type ResourceSpec struct {
-	CPUCores    int32 `json:"cpu_cores"`
 	MemoryMB    int64 `json:"memory_mb"`
+	CPUCores    int32 `json:"cpu_cores"`
 	GPURequired bool  `json:"gpu_required"`
 }
 
@@ -21,21 +21,21 @@ type RetryPolicy struct {
 
 // CachePolicy controls content-addressed caching for a task.
 type CachePolicy struct {
-	Enabled     bool   `json:"enabled"`
 	KeyStrategy string `json:"key_strategy"`
+	Enabled     bool   `json:"enabled"`
 }
 
 // TaskSubmission mirrors the TaskSpec JSON payload from the Python SDK.
 type TaskSubmission struct {
-	TaskID              string            `json:"task_id"`
+	DependencyInputs    map[string]string `json:"dependency_inputs"`
+	CachePolicy         CachePolicy       `json:"cache_policy"`
+	ASTHash             string            `json:"ast_hash"`
 	Operator            string            `json:"operator"`
 	Entrypoint          string            `json:"entrypoint"`
+	TaskID              string            `json:"task_id"`
 	Params              json.RawMessage   `json:"params"`
 	Dependencies        []string          `json:"dependencies"`
-	DependencyInputs    map[string]string `json:"dependency_inputs"`
-	ASTHash             string            `json:"ast_hash"`
 	Resources           ResourceSpec      `json:"resources"`
-	CachePolicy         CachePolicy       `json:"cache_policy"`
 	RetryPolicy         RetryPolicy       `json:"retry_policy"`
 	TimeoutSeconds      int               `json:"timeout_seconds"`
 	EstimatedDurationMs int64             `json:"estimated_duration_ms"`
@@ -52,44 +52,44 @@ type WorkflowMetadata struct {
 
 // WorkflowSubmission mirrors the canonical WorkflowSpec JSON payload.
 type WorkflowSubmission struct {
+	Metadata         WorkflowMetadata `json:"metadata"`
 	WorkflowID       string           `json:"workflow_id"`
 	Name             string           `json:"name"`
 	Version          string           `json:"version"`
-	Metadata         WorkflowMetadata `json:"metadata"`
-	ConcurrencyLimit int              `json:"concurrency_limit"`
 	Tasks            []TaskSubmission `json:"tasks"`
+	ConcurrencyLimit int              `json:"concurrency_limit"`
 }
 
 // TaskAssignment is pushed to a worker over gRPC when a task lease is granted.
 type TaskAssignment struct {
+	InputArtifacts        map[string]string `json:"input_artifacts,omitempty"`
 	LeaseID               string            `json:"lease_id"`
 	WorkflowID            string            `json:"workflow_id"`
 	TaskID                string            `json:"task_id"`
 	Entrypoint            string            `json:"entrypoint"`
 	ParamsJSON            string            `json:"params_json"`
 	PartitionKey          string            `json:"partition_key,omitempty"`
-	InputArtifacts        map[string]string `json:"input_artifacts,omitempty"`
 	LeaseExpirationUnixMs int64             `json:"lease_expiration_unix_ms"`
 }
 
 // TaskReport is sent by a worker when a leased task finishes or is preempted.
 type TaskReport struct {
+	OutputArtifacts map[string]string `json:"output_artifacts,omitempty"`
 	LeaseID         string            `json:"lease_id"`
 	TaskID          string            `json:"task_id"`
-	Status          string            `json:"status"` // "SUCCESS", "FAILED", "PREEMPTED"
+	Status          string            `json:"status"`
 	ErrorMessage    string            `json:"error_message,omitempty"`
 	ExecutionTimeMs int64             `json:"execution_time_ms"`
-	OutputArtifacts map[string]string `json:"output_artifacts,omitempty"`
 }
 
 // TaskSnapshot represents the observable state of a task inside a workflow run.
 type TaskSnapshot struct {
 	TaskID       string          `json:"task_id"`
 	Entrypoint   string          `json:"entrypoint,omitempty"`
-	Params       json.RawMessage `json:"params,omitempty"`
 	Status       string          `json:"status"`
-	Attempts     int             `json:"attempts"`
 	ErrorMessage string          `json:"error_message,omitempty"`
+	Params       json.RawMessage `json:"params,omitempty"`
+	Attempts     int             `json:"attempts"`
 }
 
 // WorkflowSnapshot represents the observable state of a workflow run.

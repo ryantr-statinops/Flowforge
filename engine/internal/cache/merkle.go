@@ -13,17 +13,17 @@ import (
 
 // CacheEntry stores the cached output artifact mapping for a deterministic Merkle node hash.
 type CacheEntry struct {
-	MerkleHash string
-	Outputs    map[string]string
 	CreatedAt  time.Time
+	Outputs    map[string]string
+	MerkleHash string
 }
 
 // MerkleCache provides sub-millisecond in-memory content-addressed cache lookups.
 type MerkleCache struct {
-	mu      sync.RWMutex
 	entries map[string]CacheEntry
 	hits    uint64
 	misses  uint64
+	mu      sync.RWMutex
 }
 
 // NewMerkleCache constructs an empty MerkleCache.

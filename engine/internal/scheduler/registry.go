@@ -9,35 +9,35 @@ import (
 
 // Lease represents an active task execution lease granted to a worker.
 type Lease struct {
+	GrantedAt  time.Time
+	ExpiresAt  time.Time
 	LeaseID    string
 	WorkflowID string
 	WorkerID   string
 	TaskID     string
-	GrantedAt  time.Time
-	ExpiresAt  time.Time
 	NodeID     graph.NodeID
 }
 
 // WorkerSession represents a connected worker capable of receiving task leases.
 type WorkerSession struct {
+	LastHeartbeat    time.Time
+	PushAssignment   func(TaskAssignment) error
 	WorkerID         string
 	Hostname         string
-	TotalCPUCores    int32
 	TotalMemoryMB    int64
-	AvailableCPU     int32
 	AvailableMemMB   int64
-	GPUAvailable     bool
-	LastHeartbeat    time.Time
 	ActiveLeaseCount int
-	PushAssignment   func(TaskAssignment) error
+	TotalCPUCores    int32
+	AvailableCPU     int32
+	GPUAvailable     bool
 }
 
 // Registry tracks connected workers and active task leases.
 type Registry struct {
-	mu       sync.Mutex
 	workers  map[string]*WorkerSession
 	leases   map[string]*Lease
 	leaseTTL time.Duration
+	mu       sync.Mutex
 }
 
 // NewRegistry creates a thread-safe worker and lease registry.
