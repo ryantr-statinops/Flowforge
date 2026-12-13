@@ -47,7 +47,7 @@ docs/
 │
 └── development/                   # Internal Engineering & Contributor Portal
     ├── index.md                   # Developer portal overview & quickstart
-    ├── setup.md                   # Toolchain setup (Go 1.23+, Python 3.12+, protoc)
+    ├── setup.md                   # Toolchain setup (Go 1.26+, Python 3.12+, protoc)
     ├── testing.md                 # Testing hierarchy, benchmarks, and coverage
     ├── code-style.md              # Go/Python conventions, linting, and commits
     ├── architecture.md            # Codebase package map, call flows, and locks

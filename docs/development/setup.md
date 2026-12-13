@@ -24,7 +24,7 @@ Follow the official instructions at [golang.org/dl](https://golang.org/dl/) or u
 ```bash
 # Verify Go version
 go version
-# Expected: go version go1.23.x linux/amd64 (or darwin/arm64)
+# Expected: go version go1.26.x linux/amd64 (or darwin/arm64)
 ```
 
 ### 2.2 Install Go Linters and Protoc Plugins
@@ -32,7 +32,7 @@ Install `golangci-lint` and the Go Protobuf code generation plugins:
 
 ```bash
 # Install golangci-lint
-curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $(go env GOPATH)/bin v1.60.3
+curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $(go env GOPATH)/bin v2.16.0
 
 # Install Go protobuf plugins
 go install google.golang.org/protobuf/cmd/protoc-gen-go@latest

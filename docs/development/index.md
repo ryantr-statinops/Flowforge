@@ -13,7 +13,7 @@ To verify your local development environment and run your first unit tests:
 git clone git@github.com:ryantr-statinops/Flowforge.git
 cd Flowforge
 
-# 2. Verify Go toolchain (requires Go 1.23+)
+# 2. Verify Go toolchain (requires Go 1.26+)
 go version
 go test -v ./...
 

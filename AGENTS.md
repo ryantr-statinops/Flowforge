@@ -12,7 +12,7 @@ This document provides essential architectural constraints and conventions for A
 ## Code Conventions
 
 ### Go Engine (`engine/`)
-- Go version: 1.23+.
+- Go version: 1.26+.
 - Standard library first: Keep external dependencies minimal.
 - Concurrency: Protect mutable graph state with granular `sync.RWMutex`.
 - Linting: Code must pass `golangci-lint` without warnings.
