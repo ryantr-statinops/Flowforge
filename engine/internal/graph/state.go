@@ -203,9 +203,7 @@ func (s *ExecutionState) MarkFailed(id NodeID) ([]NodeID, error) {
 
 	// Iterative BFS to cancel all downstream dependents.
 	queue := make([]NodeID, 0, len(s.dag.OutEdges[id]))
-	for _, child := range s.dag.OutEdges[id] {
-		queue = append(queue, child)
-	}
+	queue = append(queue, s.dag.OutEdges[id]...)
 
 	var cancelled []NodeID
 	for head := 0; head < len(queue); head++ {

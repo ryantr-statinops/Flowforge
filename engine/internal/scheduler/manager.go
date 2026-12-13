@@ -205,10 +205,7 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 		if !m.registry.HasAvailableWorker() {
 			break
 		}
-		for {
-			if !m.registry.HasAvailableWorker() {
-				break
-			}
+		for m.registry.HasAvailableWorker() {
 			nodeID, ok := run.state.PopReady()
 			if !ok {
 				break
@@ -607,14 +604,15 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 			if len(cp.OutputArtifacts) > 0 {
 				run.artifacts[taskKey] = cp.OutputArtifacts
 			}
-			if cp.Status == "COMPLETED" || cp.Status == "CACHED" {
+			switch cp.Status {
+			case "COMPLETED", "CACHED":
 				if _, err := state.MarkCompleted(nid, cp.Status == "CACHED"); err != nil {
 					slog.Error("mark checkpoint completed during recovery",
 						"workflow_id", rec.WorkflowID,
 						"task_id", taskKey,
 						"err", err)
 				}
-			} else if cp.Status == "FAILED" {
+			case "FAILED":
 				if _, err := state.MarkFailed(nid); err != nil {
 					slog.Error("mark checkpoint failed during recovery",
 						"workflow_id", rec.WorkflowID,
