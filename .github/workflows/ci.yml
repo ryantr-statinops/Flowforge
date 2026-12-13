@@ -19,12 +19,13 @@ jobs:
         with:
           go-version: '1.26'
           cache: true
+          cache-dependency-path: engine/go.sum
 
       - name: Go Format and Lint Check
         if: hashFiles('engine/**/*.go') != ''
-        uses: golangci/golangci-lint-action@v6
+        uses: golangci/golangci-lint-action@v9
         with:
-          version: v1.60
+          version: v2.16.0
           working-directory: engine
           args: --config=../.golangci.yml --timeout=5m
 
@@ -83,6 +84,7 @@ jobs:
         with:
           go-version: '1.26'
           cache: true
+          cache-dependency-path: engine/go.sum
 
       - name: Set up uv and Python 3.12
         uses: astral-sh/setup-uv@v3
