@@ -64,9 +64,9 @@ type HeartbeatPayload struct {
 
 // WorkerMessageEnvelope mirrors proto WorkerMessage.
 type WorkerMessageEnvelope struct {
-	WorkerID   string                  `json:"worker_id"`
-	Heartbeat  *HeartbeatPayload       `json:"heartbeat,omitempty"`
-	Completion *scheduler.TaskReport   `json:"completion,omitempty"`
+	WorkerID   string                `json:"worker_id"`
+	Heartbeat  *HeartbeatPayload     `json:"heartbeat,omitempty"`
+	Completion *scheduler.TaskReport `json:"completion,omitempty"`
 }
 
 // HeartbeatAckPayload mirrors proto HeartbeatAck.
@@ -159,12 +159,16 @@ func (s *ExecutionServer) EstablishSession(stream grpc.ServerStream) error {
 		if boundWorkerID != "" {
 			orphaned := s.registry.Unregister(boundWorkerID)
 			for _, lease := range orphaned {
-				_ = s.manager.HandleTaskReport(context.Background(), scheduler.TaskReport{
+				if err := s.manager.HandleTaskReport(context.Background(), scheduler.TaskReport{
 					LeaseID:      lease.LeaseID,
 					TaskID:       lease.TaskID,
 					Status:       "PREEMPTED",
 					ErrorMessage: "worker disconnected",
-				})
+				}); err != nil && s.logger != nil {
+					s.logger.Warn("failed to preempt orphaned lease",
+						slog.String("task_id", lease.TaskID),
+						slog.String("err", err.Error()))
+				}
 			}
 			if s.logger != nil {
 				s.logger.Info("worker session closed", slog.String("worker_id", boundWorkerID))
@@ -244,7 +248,11 @@ var executionServiceDesc = grpc.ServiceDesc{
 				if err := dec(req); err != nil {
 					return nil, err
 				}
-				return srv.(*ExecutionServer).RegisterWorker(ctx, req)
+				server, ok := srv.(*ExecutionServer)
+				if !ok {
+					return nil, status.Error(codes.Internal, "unexpected execution server type")
+				}
+				return server.RegisterWorker(ctx, req)
 			},
 		},
 	},
@@ -252,7 +260,11 @@ var executionServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName: "EstablishSession",
 			Handler: func(srv any, stream grpc.ServerStream) error {
-				return srv.(*ExecutionServer).EstablishSession(stream)
+				server, ok := srv.(*ExecutionServer)
+				if !ok {
+					return status.Error(codes.Internal, "unexpected execution server type")
+				}
+				return server.EstablishSession(stream)
 			},
 			ServerStreams: true,
 			ClientStreams: true,
@@ -260,7 +272,11 @@ var executionServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName: "StreamTaskLogs",
 			Handler: func(srv any, stream grpc.ServerStream) error {
-				return srv.(*ExecutionServer).StreamTaskLogs(stream)
+				server, ok := srv.(*ExecutionServer)
+				if !ok {
+					return status.Error(codes.Internal, "unexpected execution server type")
+				}
+				return server.StreamTaskLogs(stream)
 			},
 			ServerStreams: false,
 			ClientStreams: true,

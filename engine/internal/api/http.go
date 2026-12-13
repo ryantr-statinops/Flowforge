@@ -101,7 +101,7 @@ func (s *HTTPServer) handleHealth(w http.ResponseWriter, _ *http.Request) {
 
 func (s *HTTPServer) handleMetrics(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-	_, _ = fmt.Fprintf(
+	if _, err := fmt.Fprintf(
 		w,
 		"# HELP flowforge_workflows_submitted_total Total workflows submitted\n"+
 			"# TYPE flowforge_workflows_submitted_total counter\n"+
@@ -115,11 +115,18 @@ func (s *HTTPServer) handleMetrics(w http.ResponseWriter, _ *http.Request) {
 		s.metrics.WorkflowsSubmitted.Load(),
 		s.metrics.WorkflowsCancelled.Load(),
 		s.registry.WorkerCount(),
-	)
+	); err != nil {
+		return
+	}
 }
 
 func (s *HTTPServer) handleSubmitWorkflow(w http.ResponseWriter, r *http.Request) {
-	defer r.Body.Close()
+	defer func() {
+		if err := r.Body.Close(); err != nil {
+			// The request has already been handled; a close error cannot be reported.
+			return
+		}
+	}()
 	var sub scheduler.WorkflowSubmission
 	if err := json.NewDecoder(r.Body).Decode(&sub); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json payload"})
@@ -223,5 +230,7 @@ func (s *HTTPServer) handleCacheClear(w http.ResponseWriter, _ *http.Request) {
 func writeJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(payload)
+	if err := json.NewEncoder(w).Encode(payload); err != nil {
+		return
+	}
 }
