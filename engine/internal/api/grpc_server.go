@@ -231,7 +231,7 @@ func (s *ExecutionServer) StreamTaskLogs(stream grpc.ServerStream) error {
 			return status.Errorf(codes.Internal, "recv task log chunk: %v", err)
 		}
 		if s.logs != nil {
-			s.logs.Append(chunk)
+			s.logs.Append(&chunk)
 		}
 		count++
 	}

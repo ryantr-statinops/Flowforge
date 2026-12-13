@@ -27,7 +27,7 @@ func TestPostgresRepositoryIntegration(t *testing.T) {
 	defer repo.Close()
 
 	wfID := "wf_pg_test_" + time.Now().Format("150405")
-	if err := repo.SaveWorkflow(ctx, WorkflowRecord{
+	if err := repo.SaveWorkflow(ctx, &WorkflowRecord{
 		WorkflowID:  wfID,
 		Name:        "pg_test",
 		Version:     "1.0.0",
@@ -38,7 +38,7 @@ func TestPostgresRepositoryIntegration(t *testing.T) {
 		t.Fatalf("save workflow: %v", err)
 	}
 
-	if err := repo.SaveTaskCheckpoint(ctx, TaskCheckpoint{
+	if err := repo.SaveTaskCheckpoint(ctx, &TaskCheckpoint{
 		WorkflowID:      wfID,
 		TaskID:          "t1",
 		Status:          "SUCCESS",

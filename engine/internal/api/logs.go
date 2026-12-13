@@ -33,17 +33,17 @@ func NewLogStore() *LogStore {
 }
 
 // Append records a log chunk for its workflow, trimming oldest entries if bounded capacity is exceeded.
-func (s *LogStore) Append(chunk TaskLogChunk) {
+func (s *LogStore) Append(chunk *TaskLogChunk) {
 	if chunk.WorkflowID == "" {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	entries := append(s.logs[chunk.WorkflowID], chunk)
+	s.logs[chunk.WorkflowID] = append(s.logs[chunk.WorkflowID], *chunk)
+	entries := s.logs[chunk.WorkflowID]
 	if len(entries) > maxLogsPerWorkflow {
-		entries = entries[len(entries)-maxLogsPerWorkflow:]
+		s.logs[chunk.WorkflowID] = entries[len(entries)-maxLogsPerWorkflow:]
 	}
-	s.logs[chunk.WorkflowID] = entries
 }
 
 // List returns a copy of recorded log chunks for the given workflow_id.

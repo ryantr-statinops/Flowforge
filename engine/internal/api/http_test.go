@@ -60,7 +60,7 @@ func TestHTTPWorkflowLifecycleAndAuth(t *testing.T) {
 	}
 
 	// Logs endpoint
-	logs.Append(TaskLogChunk{WorkflowID: "wf_http_1", TaskID: "t1", Stream: "stdout", Line: "hello quant"})
+	logs.Append(&TaskLogChunk{WorkflowID: "wf_http_1", TaskID: "t1", Stream: "stdout", Line: "hello quant"})
 	req = httptest.NewRequest(http.MethodGet, "/v1/workflows/wf_http_1/logs", http.NoBody)
 	req.Header.Set("Authorization", "Bearer secret-token")
 	rec = httptest.NewRecorder()

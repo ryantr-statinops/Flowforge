@@ -72,7 +72,7 @@ func (r *PostgresRepository) EnsureSchema(ctx context.Context) error {
 }
 
 // SaveWorkflow upserts a workflow record.
-func (r *PostgresRepository) SaveWorkflow(ctx context.Context, rec WorkflowRecord) error {
+func (r *PostgresRepository) SaveWorkflow(ctx context.Context, rec *WorkflowRecord) error {
 	const query = `
 INSERT INTO workflows (workflow_id, name, version, partition_key, status, raw_spec_json, created_at, finished_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -112,7 +112,7 @@ func (r *PostgresRepository) UpdateWorkflowStatus(
 }
 
 // SaveTaskCheckpoint upserts a task state checkpoint.
-func (r *PostgresRepository) SaveTaskCheckpoint(ctx context.Context, cp TaskCheckpoint) error {
+func (r *PostgresRepository) SaveTaskCheckpoint(ctx context.Context, cp *TaskCheckpoint) error {
 	artifactsJSON, err := json.Marshal(cp.OutputArtifacts)
 	if err != nil {
 		return fmt.Errorf("marshal output artifacts: %w", err)

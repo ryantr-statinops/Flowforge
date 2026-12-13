@@ -24,7 +24,7 @@ type AuthProvider interface {
 
 // AuditLogger records control-plane and lineage audit events.
 type AuditLogger interface {
-	LogEvent(ctx context.Context, event AuditEvent)
+	LogEvent(ctx context.Context, event *AuditEvent)
 }
 
 // TokenAuthProvider implements static bearer-token authentication for OSS deployments.
@@ -50,7 +50,7 @@ type JSONAuditLogger struct {
 }
 
 // LogEvent logs an AuditEvent as structured JSON.
-func (l JSONAuditLogger) LogEvent(ctx context.Context, event AuditEvent) {
+func (l JSONAuditLogger) LogEvent(ctx context.Context, event *AuditEvent) {
 	if l.Logger == nil {
 		return
 	}

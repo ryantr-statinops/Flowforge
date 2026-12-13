@@ -36,9 +36,9 @@ type TaskCheckpoint struct {
 
 // Repository defines the persistence contract for workflow state and recovery.
 type Repository interface {
-	SaveWorkflow(ctx context.Context, rec WorkflowRecord) error
+	SaveWorkflow(ctx context.Context, rec *WorkflowRecord) error
 	UpdateWorkflowStatus(ctx context.Context, workflowID, status string, finishedAt *time.Time) error
-	SaveTaskCheckpoint(ctx context.Context, cp TaskCheckpoint) error
+	SaveTaskCheckpoint(ctx context.Context, cp *TaskCheckpoint) error
 	LoadAllWorkflows(ctx context.Context) ([]WorkflowRecord, map[string][]TaskCheckpoint, error)
 }
 
@@ -74,8 +74,8 @@ func NewFileWALStore(path string) (*FileWALStore, error) {
 }
 
 // SaveWorkflow appends a workflow creation record to the WAL.
-func (s *FileWALStore) SaveWorkflow(_ context.Context, rec WorkflowRecord) error {
-	return s.append(walEntry{Kind: "workflow", Workflow: &rec})
+func (s *FileWALStore) SaveWorkflow(_ context.Context, rec *WorkflowRecord) error {
+	return s.append(walEntry{Kind: "workflow", Workflow: rec})
 }
 
 // UpdateWorkflowStatus appends a workflow status transition to the WAL.
@@ -89,8 +89,8 @@ func (s *FileWALStore) UpdateWorkflowStatus(_ context.Context, workflowID, statu
 }
 
 // SaveTaskCheckpoint appends a task state transition to the WAL.
-func (s *FileWALStore) SaveTaskCheckpoint(_ context.Context, cp TaskCheckpoint) error {
-	return s.append(walEntry{Kind: "task", Task: &cp})
+func (s *FileWALStore) SaveTaskCheckpoint(_ context.Context, cp *TaskCheckpoint) error {
+	return s.append(walEntry{Kind: "task", Task: cp})
 }
 
 // LoadAllWorkflows replays the WAL to reconstruct the latest state of all workflows and tasks.

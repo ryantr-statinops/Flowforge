@@ -138,7 +138,7 @@ func (m *Manager) SubmitWorkflow(ctx context.Context, sub *WorkflowSubmission) (
 		if err != nil {
 			return "", fmt.Errorf("marshal workflow %q: %w", sub.WorkflowID, err)
 		}
-		if err := repo.SaveWorkflow(ctx, storage.WorkflowRecord{
+		if err := repo.SaveWorkflow(ctx, &storage.WorkflowRecord{
 			WorkflowID:   sub.WorkflowID,
 			Name:         sub.Name,
 			Version:      sub.Version,
@@ -152,7 +152,7 @@ func (m *Manager) SubmitWorkflow(ctx context.Context, sub *WorkflowSubmission) (
 	}
 
 	if m.audit != nil {
-		m.audit.LogEvent(ctx, extensions.AuditEvent{
+		m.audit.LogEvent(ctx, &extensions.AuditEvent{
 			Timestamp:  time.Now(),
 			EventType:  "WORKFLOW_SUBMITTED",
 			WorkflowID: sub.WorkflowID,
@@ -335,7 +335,7 @@ func (m *Manager) HandleTaskReport(ctx context.Context, report *TaskReport) erro
 			return fmt.Errorf("requeue preempted task: %w", err)
 		}
 		if m.audit != nil {
-			m.audit.LogEvent(ctx, extensions.AuditEvent{
+			m.audit.LogEvent(ctx, &extensions.AuditEvent{
 				Timestamp:  time.Now(),
 				EventType:  "TASK_PREEMPTED",
 				WorkflowID: targetRun.sub.WorkflowID,
@@ -356,7 +356,7 @@ func (m *Manager) HandleTaskReport(ctx context.Context, report *TaskReport) erro
 		if report.Status != "SUCCESS" {
 			st = "FAILED"
 		}
-		if err := m.repo.SaveTaskCheckpoint(ctx, storage.TaskCheckpoint{
+		if err := m.repo.SaveTaskCheckpoint(ctx, &storage.TaskCheckpoint{
 			WorkflowID:      targetRun.sub.WorkflowID,
 			TaskID:          report.TaskID,
 			Status:          st,
@@ -388,7 +388,7 @@ func (m *Manager) CancelWorkflow(ctx context.Context, workflowID string) error {
 	run.finishedAt = &now
 
 	if m.audit != nil {
-		m.audit.LogEvent(ctx, extensions.AuditEvent{
+		m.audit.LogEvent(ctx, &extensions.AuditEvent{
 			Timestamp:  now,
 			EventType:  "WORKFLOW_CANCELLED",
 			WorkflowID: workflowID,
@@ -482,7 +482,7 @@ func (m *Manager) checkWorkflowCompletion(ctx context.Context, run *workflowRun)
 	}
 
 	if m.audit != nil {
-		m.audit.LogEvent(ctx, extensions.AuditEvent{
+		m.audit.LogEvent(ctx, &extensions.AuditEvent{
 			Timestamp:  now,
 			EventType:  "WORKFLOW_" + run.status,
 			WorkflowID: run.sub.WorkflowID,
