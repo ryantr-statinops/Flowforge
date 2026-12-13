@@ -53,32 +53,23 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install Linting & Test Dependencies
-        run: |
-          uv pip install --system ruff mypy pytest pytest-cov
+      - name: Install SDK and Dev Dependencies
+        working-directory: sdk/python
+        run: uv sync --extra dev
 
       - name: Run Ruff Linter and Formatter Check
+        working-directory: sdk/python
         run: |
-          if [ -d "sdk/python" ]; then
-            ruff check sdk/python/
-            ruff format --check sdk/python/
-          fi
+          uv run ruff check .
+          uv run ruff format --check .
 
       - name: Run Mypy Type Checker
-        run: |
-          if [ -d "sdk/python/src" ]; then
-            mypy --config-file sdk/python/pyproject.toml sdk/python/src
-          else
-            echo "No sdk/python/src yet, skipping mypy."
-          fi
+        working-directory: sdk/python
+        run: uv run mypy src
 
       - name: Run Pytest
-        run: |
-          if [ -d "sdk/python/tests" ]; then
-            cd sdk/python && uv sync --extra dev && uv run pytest tests
-          else
-            echo "No sdk/python/tests yet, skipping pytest."
-          fi
+        working-directory: sdk/python
+        run: uv run pytest tests
 
   distributed-e2e:
     name: Distributed E2E & Proto Check
