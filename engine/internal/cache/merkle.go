@@ -63,7 +63,7 @@ func ComputeNodeHash(astHash string, paramsJSON []byte, upstreamArtifacts map[st
 func (c *MerkleCache) LookupAndMark(
 	_ context.Context,
 	_ string,
-	task scheduler.TaskSubmission,
+	task *scheduler.TaskSubmission,
 	upstreamArtifacts map[string]string,
 ) (map[string]string, bool) {
 	if !task.CachePolicy.Enabled {
@@ -94,7 +94,7 @@ func (c *MerkleCache) LookupAndMark(
 }
 
 // Record stores a completed task's outputs under its computed Merkle hash.
-func (c *MerkleCache) Record(task scheduler.TaskSubmission, upstreamArtifacts map[string]string, outputs map[string]string) string {
+func (c *MerkleCache) Record(task *scheduler.TaskSubmission, upstreamArtifacts, outputs map[string]string) string {
 	key := ComputeNodeHash(task.ASTHash, task.Params, upstreamArtifacts, "py312")
 	cloned := make(map[string]string, len(outputs))
 	for k, v := range outputs {

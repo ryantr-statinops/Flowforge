@@ -18,13 +18,13 @@ func TestMerkleCacheHitAndMiss(t *testing.T) {
 	}
 	upstream := map[string]string{"ingest.out": "sha256_abc", "b.out": "sha256_xyz"}
 
-	if _, hit := c.LookupAndMark(context.Background(), "wf1", task, upstream); hit {
+	if _, hit := c.LookupAndMark(context.Background(), "wf1", &task, upstream); hit {
 		t.Fatalf("expected initial cache miss")
 	}
 
-	c.Record(task, upstream, map[string]string{"result": "sha256_res"})
+	c.Record(&task, upstream, map[string]string{"result": "sha256_res"})
 
-	outputs, hit := c.LookupAndMark(context.Background(), "wf2", task, upstream)
+	outputs, hit := c.LookupAndMark(context.Background(), "wf2", &task, upstream)
 	if !hit || outputs["result"] != "sha256_res" {
 		t.Fatalf("expected cache hit with sha256_res, got hit=%v outputs=%v", hit, outputs)
 	}

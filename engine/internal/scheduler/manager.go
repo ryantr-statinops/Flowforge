@@ -43,8 +43,8 @@ type workflowRun struct {
 
 // CacheEvaluator checks and records content-addressed task outputs.
 type CacheEvaluator interface {
-	LookupAndMark(ctx context.Context, wfID string, task TaskSubmission, upstreamArtifacts map[string]string) (outputs map[string]string, hit bool)
-	Record(task TaskSubmission, upstreamArtifacts map[string]string, outputs map[string]string) string
+	LookupAndMark(ctx context.Context, wfID string, task *TaskSubmission, upstreamArtifacts map[string]string) (outputs map[string]string, hit bool)
+	Record(task *TaskSubmission, upstreamArtifacts, outputs map[string]string) string
 }
 
 // Manager coordinates reactive in-memory DAG execution and worker task leasing.
@@ -79,13 +79,14 @@ func (m *Manager) SetRepository(repo storage.Repository) {
 }
 
 // SubmitWorkflow validates the DAG, builds its ExecutionState, and triggers immediate dispatch.
-func (m *Manager) SubmitWorkflow(ctx context.Context, sub WorkflowSubmission) (string, error) {
+func (m *Manager) SubmitWorkflow(ctx context.Context, sub *WorkflowSubmission) (string, error) {
 	if sub.WorkflowID == "" {
 		sub.WorkflowID = fmt.Sprintf("wf_%s_%d", sub.Name, time.Now().UnixNano())
 	}
 
 	specs := make([]graph.NodeSpec, len(sub.Tasks))
-	for i, t := range sub.Tasks {
+	for i := range sub.Tasks {
+		t := &sub.Tasks[i]
 		specs[i] = graph.NodeSpec{
 			ID:                  t.TaskID,
 			Dependencies:        t.Dependencies,
@@ -104,15 +105,16 @@ func (m *Manager) SubmitWorkflow(ctx context.Context, sub WorkflowSubmission) (s
 	}
 
 	tasks := make([]taskRuntime, len(sub.Tasks))
-	for i, t := range sub.Tasks {
+	for i := range sub.Tasks {
+		t := &sub.Tasks[i]
 		if t.RetryPolicy.MaxAttempts <= 0 {
 			t.RetryPolicy.MaxAttempts = 1
 		}
-		tasks[i] = taskRuntime{spec: t}
+		tasks[i] = taskRuntime{spec: *t}
 	}
 
 	run := &workflowRun{
-		sub:       sub,
+		sub:       *sub,
 		dag:       dag,
 		state:     state,
 		tasks:     tasks,
@@ -217,7 +219,7 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 
 			// Evaluate content-addressed Merkle cache before waking a worker.
 			if m.cacheEval != nil && taskRT.spec.CachePolicy.Enabled {
-				if outputs, hit := m.cacheEval.LookupAndMark(ctx, run.sub.WorkflowID, taskRT.spec, inputArts); hit {
+				if outputs, hit := m.cacheEval.LookupAndMark(ctx, run.sub.WorkflowID, &taskRT.spec, inputArts); hit {
 					m.mu.Lock()
 					run.artifacts[taskRT.spec.TaskID] = outputs
 					m.mu.Unlock()
@@ -292,7 +294,7 @@ func (m *Manager) requeuePoppedNode(_ *workflowRun, _ graph.NodeID) error {
 }
 
 // HandleTaskReport processes a worker's completion or failure report and triggers downstream dispatch.
-func (m *Manager) HandleTaskReport(ctx context.Context, report TaskReport) error {
+func (m *Manager) HandleTaskReport(ctx context.Context, report *TaskReport) error {
 	m.mu.RLock()
 	var targetRun *workflowRun
 	var nodeID graph.NodeID
@@ -323,7 +325,7 @@ func (m *Manager) HandleTaskReport(ctx context.Context, report TaskReport) error
 		}
 		if m.cacheEval != nil && taskRT.spec.CachePolicy.Enabled {
 			upArts := m.collectUpstreamArtifacts(targetRun, taskRT.spec.Dependencies)
-			m.cacheEval.Record(taskRT.spec, upArts, report.OutputArtifacts)
+			m.cacheEval.Record(&taskRT.spec, upArts, report.OutputArtifacts)
 		}
 		if _, err := targetRun.state.MarkCompleted(nodeID, false); err != nil {
 			return fmt.Errorf("mark completed: %w", err)
@@ -406,7 +408,8 @@ func (m *Manager) GetWorkflow(workflowID string) (*WorkflowSnapshot, bool) {
 	}
 
 	snapshots := make([]TaskSnapshot, len(run.tasks))
-	for i, tr := range run.tasks {
+	for i := range run.tasks {
+		tr := &run.tasks[i]
 		st, err := run.state.NodeStatus(graph.NodeID(i))
 		if err != nil {
 			slog.Error("read node status", "workflow_id", run.sub.WorkflowID, "node_id", i, "err", err)
@@ -490,7 +493,7 @@ func (m *Manager) checkWorkflowCompletion(ctx context.Context, run *workflowRun)
 func (m *Manager) handleExpiredLeases(ctx context.Context, now time.Time) {
 	expired := m.registry.ReapExpiredLeases(now)
 	for _, lease := range expired {
-		if err := m.HandleTaskReport(ctx, TaskReport{
+		if err := m.HandleTaskReport(ctx, &TaskReport{
 			LeaseID:      lease.LeaseID,
 			TaskID:       lease.TaskID,
 			Status:       "FAILED",
@@ -540,13 +543,15 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 	}
 
 	recovered := 0
-	for _, rec := range workflows {
+	for i := range workflows {
+		rec := &workflows[i]
 		var sub WorkflowSubmission
 		if err := json.Unmarshal([]byte(rec.RawSpecJSON), &sub); err != nil {
 			continue
 		}
 		specs := make([]graph.NodeSpec, len(sub.Tasks))
-		for i, t := range sub.Tasks {
+		for i := range sub.Tasks {
+			t := &sub.Tasks[i]
 			specs[i] = graph.NodeSpec{
 				ID:                  t.TaskID,
 				Dependencies:        t.Dependencies,
@@ -564,8 +569,8 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 		}
 
 		tasks := make([]taskRuntime, len(sub.Tasks))
-		for i, t := range sub.Tasks {
-			tasks[i] = taskRuntime{spec: t}
+		for i := range sub.Tasks {
+			tasks[i] = taskRuntime{spec: sub.Tasks[i]}
 		}
 
 		run := &workflowRun{

@@ -32,7 +32,7 @@ func TestManagerCrashRecoveryFromWAL(t *testing.T) {
 	ctx1, cancel1 := context.WithCancel(context.Background())
 	go mgr1.RunLoop(ctx1)
 
-	wfID, err := mgr1.SubmitWorkflow(ctx1, WorkflowSubmission{
+	wfID, err := mgr1.SubmitWorkflow(ctx1, &WorkflowSubmission{
 		WorkflowID: "wf_recover_1",
 		Name:       "recovery_demo",
 		Version:    "1.0.0",
@@ -46,7 +46,7 @@ func TestManagerCrashRecoveryFromWAL(t *testing.T) {
 	}
 
 	first := <-assigned1
-	if err := mgr1.HandleTaskReport(ctx1, TaskReport{
+	if err := mgr1.HandleTaskReport(ctx1, &TaskReport{
 		LeaseID:         first.LeaseID,
 		TaskID:          "ingest",
 		Status:          "SUCCESS",
@@ -88,7 +88,7 @@ func TestManagerCrashRecoveryFromWAL(t *testing.T) {
 	if second.TaskID != "calc" {
 		t.Fatalf("expected recovered workflow to dispatch calc, got %q", second.TaskID)
 	}
-	if err := mgr2.HandleTaskReport(ctx2, TaskReport{
+	if err := mgr2.HandleTaskReport(ctx2, &TaskReport{
 		LeaseID: second.LeaseID,
 		TaskID:  "calc",
 		Status:  "SUCCESS",

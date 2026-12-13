@@ -26,7 +26,7 @@ func TestManagerSubmitDispatchAndComplete(t *testing.T) {
 	defer cancel()
 	go mgr.RunLoop(ctx)
 
-	wfID, err := mgr.SubmitWorkflow(ctx, WorkflowSubmission{
+	wfID, err := mgr.SubmitWorkflow(ctx, &WorkflowSubmission{
 		WorkflowID: "wf_test_1",
 		Name:       "quant_test",
 		Version:    "1.0.0",
@@ -45,7 +45,7 @@ func TestManagerSubmitDispatchAndComplete(t *testing.T) {
 		t.Fatalf("unexpected first assignment: %+v", first)
 	}
 
-	if err := mgr.HandleTaskReport(ctx, TaskReport{
+	if err := mgr.HandleTaskReport(ctx, &TaskReport{
 		LeaseID: first.LeaseID,
 		TaskID:  "ingest",
 		Status:  "SUCCESS",
@@ -58,7 +58,7 @@ func TestManagerSubmitDispatchAndComplete(t *testing.T) {
 		t.Fatalf("expected calc second, got %+v", second)
 	}
 
-	if err := mgr.HandleTaskReport(ctx, TaskReport{
+	if err := mgr.HandleTaskReport(ctx, &TaskReport{
 		LeaseID: second.LeaseID,
 		TaskID:  "calc",
 		Status:  "SUCCESS",
@@ -112,7 +112,7 @@ func TestManagerPreemptedRequeue(t *testing.T) {
 	defer cancel()
 	go mgr.RunLoop(ctx)
 
-	wfID, err := mgr.SubmitWorkflow(ctx, WorkflowSubmission{
+	wfID, err := mgr.SubmitWorkflow(ctx, &WorkflowSubmission{
 		WorkflowID: "wf_preempt_1",
 		Name:       "preempt_demo",
 		Version:    "1.0.0",
@@ -125,7 +125,7 @@ func TestManagerPreemptedRequeue(t *testing.T) {
 	}
 
 	first := <-assigned
-	if err := mgr.HandleTaskReport(ctx, TaskReport{
+	if err := mgr.HandleTaskReport(ctx, &TaskReport{
 		LeaseID: first.LeaseID,
 		TaskID:  "t1",
 		Status:  "PREEMPTED",
@@ -139,7 +139,7 @@ func TestManagerPreemptedRequeue(t *testing.T) {
 		t.Fatalf("expected new lease for requeued t1, got %+v", second)
 	}
 
-	if err := mgr.HandleTaskReport(ctx, TaskReport{
+	if err := mgr.HandleTaskReport(ctx, &TaskReport{
 		LeaseID: second.LeaseID,
 		TaskID:  "t1",
 		Status:  "SUCCESS",

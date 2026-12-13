@@ -43,7 +43,7 @@ func BenchmarkReactiveDispatch50Tasks(b *testing.B) {
 		ctx, cancel := context.WithCancel(context.Background())
 		go mgr.RunLoop(ctx)
 
-		_, err := mgr.SubmitWorkflow(ctx, WorkflowSubmission{
+		_, err := mgr.SubmitWorkflow(ctx, &WorkflowSubmission{
 			WorkflowID: "bench_wf_" + strconv.Itoa(i),
 			Name:       "bench50",
 			Version:    "1.0.0",
@@ -55,7 +55,7 @@ func BenchmarkReactiveDispatch50Tasks(b *testing.B) {
 
 		for step := 0; step < 50; step++ {
 			a := <-assigned
-			if err := mgr.HandleTaskReport(ctx, TaskReport{
+			if err := mgr.HandleTaskReport(ctx, &TaskReport{
 				LeaseID: a.LeaseID,
 				TaskID:  a.TaskID,
 				Status:  "SUCCESS",

@@ -159,7 +159,7 @@ func (s *ExecutionServer) EstablishSession(stream grpc.ServerStream) error {
 		if boundWorkerID != "" {
 			orphaned := s.registry.Unregister(boundWorkerID)
 			for _, lease := range orphaned {
-				if err := s.manager.HandleTaskReport(context.Background(), scheduler.TaskReport{
+				if err := s.manager.HandleTaskReport(context.Background(), &scheduler.TaskReport{
 					LeaseID:      lease.LeaseID,
 					TaskID:       lease.TaskID,
 					Status:       "PREEMPTED",
@@ -212,7 +212,7 @@ func (s *ExecutionServer) EstablishSession(stream grpc.ServerStream) error {
 		}
 
 		if msg.Completion != nil {
-			if err := s.manager.HandleTaskReport(ctx, *msg.Completion); err != nil && s.logger != nil {
+			if err := s.manager.HandleTaskReport(ctx, msg.Completion); err != nil && s.logger != nil {
 				s.logger.Warn("task report failed", slog.String("task_id", msg.Completion.TaskID), slog.String("err", err.Error()))
 			}
 		}

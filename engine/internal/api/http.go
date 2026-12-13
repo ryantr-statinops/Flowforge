@@ -133,7 +133,7 @@ func (s *HTTPServer) handleSubmitWorkflow(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	wfID, err := s.manager.SubmitWorkflow(r.Context(), sub)
+	wfID, err := s.manager.SubmitWorkflow(r.Context(), &sub)
 	if err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, scheduler.ErrDuplicateWorkflow) {
