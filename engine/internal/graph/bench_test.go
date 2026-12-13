@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func buildLayeredDAGSpecs(n int, width int) []NodeSpec {
+func buildLayeredDAGSpecs(n, width int) []NodeSpec {
 	specs := make([]NodeSpec, n)
 	for i := 0; i < n; i++ {
 		id := "n_" + strconv.Itoa(i)

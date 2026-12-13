@@ -21,6 +21,10 @@ import (
 )
 
 func main() {
+	os.Exit(run())
+}
+
+func run() int {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	cfg := config.LoadFromEnv()
 
@@ -34,7 +38,7 @@ func main() {
 		pgRepo, pgErr := storage.NewPostgresRepository(context.Background(), cfg.DBDSN)
 		if pgErr != nil {
 			logger.Error("failed to initialize Postgres store", slog.String("err", pgErr.Error()))
-			os.Exit(1)
+			return 1
 		}
 		defer pgRepo.Close()
 		manager.SetRepository(pgRepo)
@@ -71,7 +75,7 @@ func main() {
 	grpcLis, err := net.Listen("tcp", cfg.GRPCAddr)
 	if err != nil {
 		logger.Error("failed to listen gRPC", slog.String("addr", cfg.GRPCAddr), slog.String("err", err.Error()))
-		os.Exit(1)
+		return 1
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -102,4 +106,5 @@ func main() {
 		logger.Error("HTTP server shutdown error", slog.String("err", err.Error()))
 	}
 	grpcSrv.GracefulStop()
+	return 0
 }

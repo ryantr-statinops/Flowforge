@@ -43,7 +43,7 @@ func TestHTTPWorkflowLifecycleAndAuth(t *testing.T) {
 	}
 
 	// Get workflow
-	req = httptest.NewRequest(http.MethodGet, "/v1/workflows/wf_http_1", nil)
+	req = httptest.NewRequest(http.MethodGet, "/v1/workflows/wf_http_1", http.NoBody)
 	req.Header.Set("Authorization", "Bearer secret-token")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -52,7 +52,7 @@ func TestHTTPWorkflowLifecycleAndAuth(t *testing.T) {
 	}
 
 	// Metrics endpoint (public)
-	req = httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	req = httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "flowforge_workflows_submitted_total 1") {
@@ -61,7 +61,7 @@ func TestHTTPWorkflowLifecycleAndAuth(t *testing.T) {
 
 	// Logs endpoint
 	logs.Append(TaskLogChunk{WorkflowID: "wf_http_1", TaskID: "t1", Stream: "stdout", Line: "hello quant"})
-	req = httptest.NewRequest(http.MethodGet, "/v1/workflows/wf_http_1/logs", nil)
+	req = httptest.NewRequest(http.MethodGet, "/v1/workflows/wf_http_1/logs", http.NoBody)
 	req.Header.Set("Authorization", "Bearer secret-token")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -70,7 +70,7 @@ func TestHTTPWorkflowLifecycleAndAuth(t *testing.T) {
 	}
 
 	// Cache stats & clear
-	req = httptest.NewRequest(http.MethodGet, "/v1/cache/stats", nil)
+	req = httptest.NewRequest(http.MethodGet, "/v1/cache/stats", http.NoBody)
 	req.Header.Set("Authorization", "Bearer secret-token")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -78,7 +78,7 @@ func TestHTTPWorkflowLifecycleAndAuth(t *testing.T) {
 		t.Fatalf("unexpected cache stats response: %d %s", rec.Code, rec.Body.String())
 	}
 
-	req = httptest.NewRequest(http.MethodPost, "/v1/cache/clear", nil)
+	req = httptest.NewRequest(http.MethodPost, "/v1/cache/clear", http.NoBody)
 	req.Header.Set("Authorization", "Bearer secret-token")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
