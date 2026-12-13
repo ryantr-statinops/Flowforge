@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -131,7 +132,10 @@ func (m *Manager) SubmitWorkflow(ctx context.Context, sub WorkflowSubmission) (s
 	m.mu.Unlock()
 
 	if repo != nil {
-		rawSpec, _ := json.Marshal(sub)
+		rawSpec, err := json.Marshal(sub)
+		if err != nil {
+			return "", fmt.Errorf("marshal workflow %q: %w", sub.WorkflowID, err)
+		}
 		if err := repo.SaveWorkflow(ctx, storage.WorkflowRecord{
 			WorkflowID:   sub.WorkflowID,
 			Name:         sub.Name,
@@ -217,8 +221,14 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 					m.mu.Lock()
 					run.artifacts[taskRT.spec.TaskID] = outputs
 					m.mu.Unlock()
-					_, _ = run.state.MarkCompleted(nodeID, true)
-					m.checkWorkflowCompletion(ctx, run)
+					if _, err := run.state.MarkCompleted(nodeID, true); err != nil {
+						slog.Error("mark cached task completed",
+							"workflow_id", run.sub.WorkflowID,
+							"task_id", taskRT.spec.TaskID,
+							"err", err)
+					} else {
+						m.checkWorkflowCompletion(ctx, run)
+					}
 					continue
 				}
 			}
@@ -239,7 +249,12 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 				// For simplicity in V1, we dispatch only after checking or hold in a small queue.
 				// Here we mark failed-attempt? No — we should avoid popping unless a worker is available,
 				// OR release back. Since Registry has AcquireWorker, let's check worker availability first.
-				_ = m.requeuePoppedNode(run, nodeID)
+				if err := m.requeuePoppedNode(run, nodeID); err != nil {
+					slog.Error("requeue popped node",
+						"workflow_id", run.sub.WorkflowID,
+						"node_id", nodeID,
+						"err", err)
+				}
 				break
 			}
 
@@ -257,7 +272,12 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 
 			if err := worker.PushAssignment(assignment); err != nil {
 				m.registry.ReleaseLease(leaseID, taskRT.spec.Resources)
-				_ = m.requeuePoppedNode(run, nodeID)
+				if requeueErr := m.requeuePoppedNode(run, nodeID); requeueErr != nil {
+					slog.Error("requeue popped node after push failure",
+						"workflow_id", run.sub.WorkflowID,
+						"node_id", nodeID,
+						"err", requeueErr)
+				}
 				continue
 			}
 			dispatched++
@@ -334,14 +354,16 @@ func (m *Manager) HandleTaskReport(ctx context.Context, report TaskReport) error
 		if report.Status != "SUCCESS" {
 			st = "FAILED"
 		}
-		_ = m.repo.SaveTaskCheckpoint(ctx, storage.TaskCheckpoint{
+		if err := m.repo.SaveTaskCheckpoint(ctx, storage.TaskCheckpoint{
 			WorkflowID:      targetRun.sub.WorkflowID,
 			TaskID:          report.TaskID,
 			Status:          st,
 			Attempts:        taskRT.attempts,
 			ErrorMessage:    taskRT.errMsg,
 			OutputArtifacts: report.OutputArtifacts,
-		})
+		}); err != nil {
+			return fmt.Errorf("save task checkpoint: %w", err)
+		}
 	}
 
 	m.checkWorkflowCompletion(ctx, targetRun)
@@ -385,7 +407,11 @@ func (m *Manager) GetWorkflow(workflowID string) (*WorkflowSnapshot, bool) {
 
 	snapshots := make([]TaskSnapshot, len(run.tasks))
 	for i, tr := range run.tasks {
-		st, _ := run.state.NodeStatus(graph.NodeID(i))
+		st, err := run.state.NodeStatus(graph.NodeID(i))
+		if err != nil {
+			slog.Error("read node status", "workflow_id", run.sub.WorkflowID, "node_id", i, "err", err)
+			st = graph.StatePending
+		}
 		snapshots[i] = TaskSnapshot{
 			TaskID:       tr.spec.TaskID,
 			Entrypoint:   tr.spec.Entrypoint,
@@ -444,7 +470,12 @@ func (m *Manager) checkWorkflowCompletion(ctx context.Context, run *workflowRun)
 	m.mu.Unlock()
 
 	if repo != nil && completedStatus != "" {
-		_ = repo.UpdateWorkflowStatus(ctx, run.sub.WorkflowID, completedStatus, &now)
+		if err := repo.UpdateWorkflowStatus(ctx, run.sub.WorkflowID, completedStatus, &now); err != nil {
+			slog.Error("update workflow status",
+				"workflow_id", run.sub.WorkflowID,
+				"status", completedStatus,
+				"err", err)
+		}
 	}
 
 	if m.audit != nil {
@@ -459,12 +490,17 @@ func (m *Manager) checkWorkflowCompletion(ctx context.Context, run *workflowRun)
 func (m *Manager) handleExpiredLeases(ctx context.Context, now time.Time) {
 	expired := m.registry.ReapExpiredLeases(now)
 	for _, lease := range expired {
-		_ = m.HandleTaskReport(ctx, TaskReport{
+		if err := m.HandleTaskReport(ctx, TaskReport{
 			LeaseID:      lease.LeaseID,
 			TaskID:       lease.TaskID,
 			Status:       "FAILED",
 			ErrorMessage: "worker lease expired",
-		})
+		}); err != nil {
+			slog.Error("handle expired lease",
+				"task_id", lease.TaskID,
+				"lease_id", lease.LeaseID,
+				"err", err)
+		}
 	}
 }
 
@@ -548,7 +584,13 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 		for _, cp := range checkpoints[rec.WorkflowID] {
 			cpByTask[cp.TaskID] = cp
 		}
-		topo, _ := dag.TopologicalSort()
+		topo, err := dag.TopologicalSort()
+		if err != nil {
+			slog.Error("topological sort during recovery",
+				"workflow_id", rec.WorkflowID,
+				"err", err)
+			continue
+		}
 		for _, nid := range topo {
 			taskKey := dag.Key(nid)
 			cp, ok := cpByTask[taskKey]
@@ -561,9 +603,19 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 				run.artifacts[taskKey] = cp.OutputArtifacts
 			}
 			if cp.Status == "COMPLETED" || cp.Status == "CACHED" {
-				_, _ = state.MarkCompleted(nid, cp.Status == "CACHED")
+				if _, err := state.MarkCompleted(nid, cp.Status == "CACHED"); err != nil {
+					slog.Error("mark checkpoint completed during recovery",
+						"workflow_id", rec.WorkflowID,
+						"task_id", taskKey,
+						"err", err)
+				}
 			} else if cp.Status == "FAILED" {
-				_, _ = state.MarkFailed(nid)
+				if _, err := state.MarkFailed(nid); err != nil {
+					slog.Error("mark checkpoint failed during recovery",
+						"workflow_id", rec.WorkflowID,
+						"task_id", taskKey,
+						"err", err)
+				}
 			}
 		}
 
