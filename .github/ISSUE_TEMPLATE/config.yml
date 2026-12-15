@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://github.com/ryantr-statinops/Flowforge/tree/main/docs
+    about: Architecture, development guides, and the engineering roadmap.
+  - name: Discussions
+    url: https://github.com/ryantr-statinops/Flowforge/discussions
+    about: Ask questions and discuss design ideas with the community.
