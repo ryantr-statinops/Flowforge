@@ -32,12 +32,12 @@ For data engineering recruiters, the differentiating evidence is:
 
 Goal: the repository looks shipped, not work in progress.
 
-- [ ] Create the `v0.1.0` git tag and a GitHub Release that follows `CHANGELOG.md`.
-- [ ] Add the real CI status badge to `README.md`.
-- [ ] Add issue and pull request templates under `.github/`.
-- [ ] Add `CONTRIBUTING.md` with setup, test, lint, and commit conventions.
-- [ ] Verify `docker compose up -d` starts PostgreSQL, the engine, and a worker, and document the verified commands.
-- [ ] Enable branch protection on `main`.
+- [x] Create the `v0.1.0` git tag and a GitHub Release that follows `CHANGELOG.md`.
+- [x] Add the real CI status badge to `README.md`.
+- [x] Add issue and pull request templates under `.github/`.
+- [x] Add `CONTRIBUTING.md` with setup, test, lint, and commit conventions.
+- [x] Verify `docker compose up -d` starts PostgreSQL, the engine, and a worker, and document the verified commands.
+- [x] Enable branch protection on `main`.
 
 ---
 
