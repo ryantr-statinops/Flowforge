@@ -10,6 +10,7 @@
   <img src="https://img.shields.io/badge/Scheduling-Event--Driven%20In--Memory-success?style=flat-square" alt="Scheduling" />
   <img src="https://img.shields.io/badge/Caching-Content--Addressed%20Merkle%20DAG-orange?style=flat-square" alt="Merkle Caching" />
   <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="License" />
+  <a href="https://github.com/ryantr-statinops/Flowforge/actions/workflows/ci.yml"><img src="https://github.com/ryantr-statinops/Flowforge/actions/workflows/ci.yml/badge.svg" alt="CI Status" /></a>
 </p>
 
 ---
