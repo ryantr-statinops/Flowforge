@@ -81,3 +81,42 @@ def test_partition_writer_is_idempotent(tmp_path: Path) -> None:
 def test_quality_gate_rejects_a_sparse_strategy() -> None:
     with pytest.raises(QualityGateError):
         pipeline.btc_research_pipeline.run(min_trades=100)
+
+
+def _valid_row(day: str = "2024-01-02") -> dict[str, object]:
+    return {"date": day, "open": 1.0, "high": 2.0, "low": 0.5, "close": 1.5, "volume": 10.0}
+
+
+def test_quality_gate_rejects_missing_columns() -> None:
+    rows = [{"date": "2024-01-02", "open": 1.0} for _ in range(30)]
+    with pytest.raises(QualityGateError, match="missing columns"):
+        pipeline.validate_quality(rows=rows)
+
+
+def test_quality_gate_rejects_non_numeric_values() -> None:
+    rows = [_valid_row() for _ in range(30)]
+    rows[0]["close"] = "not-a-number"
+    with pytest.raises(QualityGateError, match="not numeric"):
+        pipeline.validate_quality(rows=rows)
+
+
+def test_quality_gate_rejects_excess_nulls() -> None:
+    rows = [_valid_row() for _ in range(30)]
+    rows[0]["close"] = None
+    with pytest.raises(QualityGateError, match="null rate"):
+        pipeline.validate_quality(rows=rows, max_null_rate=0.0)
+
+
+def test_quality_gate_rejects_unexpected_row_count() -> None:
+    rows = [_valid_row() for _ in range(5)]
+    with pytest.raises(QualityGateError, match="row count"):
+        pipeline.validate_quality(rows=rows)
+
+
+def test_quality_summary_reports_the_window() -> None:
+    rows = [_valid_row(f"2024-01-{day:02d}") for day in range(1, 11)]
+    summary = pipeline.summarize_quality(rows=rows)
+    assert summary["rows"] == 10
+    assert summary["null_rate"] == 0.0
+    assert summary["date_min"] == "2024-01-01"
+    assert summary["date_max"] == "2024-01-10"
