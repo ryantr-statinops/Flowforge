@@ -73,6 +73,9 @@ jobs:
         working-directory: sdk/python
         run: uv run pytest tests
 
+      - name: Run Showcase Demo Smoke Test
+        run: make demo
+
   distributed-e2e:
     name: Distributed E2E & Proto Check
     runs-on: ubuntu-latest
