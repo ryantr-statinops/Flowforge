@@ -43,6 +43,28 @@ def write_parquet_artifact(data: Any, path: Path) -> tuple[Path, str]:
     return path, sha256_file(path)
 
 
+def read_delta_artifact(path: Path, *, backend: str = "pyarrow") -> Any:
+    """Read a Delta Lake table using PyArrow or Polars."""
+    delta = _require_optional("deltalake")
+    arrow_table = delta.DeltaTable(str(path)).to_pyarrow_table()
+    if backend == "pyarrow":
+        return arrow_table
+    if backend == "polars":
+        pl = _require_optional("polars")
+        return pl.from_arrow(arrow_table)
+    raise FlowforgeError(f"Unsupported Delta backend: {backend}")
+
+
+def write_delta_artifact(data: Any, path: Path, *, mode: str = "overwrite") -> Path:
+    """Write a Polars DataFrame/LazyFrame or PyArrow Table to a Delta Lake table."""
+    delta = _require_optional("deltalake")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if hasattr(data, "collect"):
+        data = data.collect()
+    delta.write_deltalake(str(path), data, mode=mode)
+    return path
+
+
 def read_parquet_artifact(path: Path, *, backend: str = "polars") -> Any:
     """Read a Parquet artifact using Polars, PyArrow, or DuckDB."""
     if backend == "polars":

@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from flowforge.io import read_clickhouse, read_duckdb, read_postgres, write_duckdb
+from flowforge.io import (
+    read_clickhouse,
+    read_delta_artifact,
+    read_duckdb,
+    read_postgres,
+    write_delta_artifact,
+    write_duckdb,
+)
 
 
 class _FakeRel:
@@ -91,3 +99,13 @@ def test_connectors_with_mock_connections(monkeypatch: pytest.MonkeyPatch) -> No
 def test_write_duckdb_invalid_mode() -> None:
     with pytest.raises(ValueError, match="Unsupported write mode"):
         write_duckdb([], "ticks", mode="overwrite", connection=_FakeDuckConn())
+
+
+def test_delta_artifact_round_trip(tmp_path: Path) -> None:
+    pytest.importorskip("deltalake")
+    pa = pytest.importorskip("pyarrow")
+    table = pa.table({"ticker": ["BTC"], "close": [42_000.0]})
+    path = write_delta_artifact(table, tmp_path / "delta")
+    restored = read_delta_artifact(path, backend="pyarrow")
+    assert restored.num_rows == 1
+    assert restored.column("close").to_pylist() == [42_000.0]

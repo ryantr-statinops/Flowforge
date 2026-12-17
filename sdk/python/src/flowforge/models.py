@@ -78,6 +78,7 @@ class WorkflowMetadata(BaseModel):
     owner: str = "default"
     git_commit: str | None = None
     partition_key: str | None = None
+    sla_seconds: float | None = Field(default=None, ge=0)
 
 
 class WorkflowSpec(BaseModel):

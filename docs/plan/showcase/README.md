@@ -57,12 +57,12 @@ Goal: a reviewer can see value before reading code.
 
 Goal: demonstrate data engineering judgment, not only infrastructure skill.
 
-- [ ] Define and document incremental-run semantics: rerunning a partition must not duplicate data.
-- [ ] Add realistic quality gates (null rate, schema drift, row-count thresholds) with a report of the outcome.
-- [ ] Implement configurable retry, timeout, and SLA policies, and show a task failing and retrying.
-- [ ] Run a real multi-partition backfill and keep the logs as evidence.
-- [ ] Extend connectors with Delta Lake or Iceberg support, or document the supported path through DuckDB.
-- [ ] Export lineage as text, JSON, or DOT, and include an example in the docs.
+- [x] Define and document incremental-run semantics: rerunning a partition must not duplicate data.
+- [x] Add realistic quality gates (null rate, schema drift, row-count thresholds) with a report of the outcome.
+- [x] Implement configurable retry, timeout, and SLA policies, and show a task failing and retrying.
+- [x] Run a real multi-partition backfill and keep the logs as evidence.
+- [x] Extend connectors with Delta Lake or Iceberg support, or document the supported path through DuckDB.
+- [x] Export lineage as text, JSON, or DOT, and include an example in the docs.
 
 ---
 

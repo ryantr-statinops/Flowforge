@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from flowforge import (
     LocalRunner,
     Partition,
     QualityGateError,
+    TaskTimeoutError,
     quality_gate,
     task,
     workflow,
@@ -116,6 +118,41 @@ def test_workflow_compile_and_local_runner_with_cache() -> None:
     assert calls == {"fetch": 1, "calc": 1}
     assert runner.last_cache_hits == {"fetch", "calc"}
     assert runner.last_merkle_hashes == first_hashes
+
+
+def test_local_runner_retries_transient_failures() -> None:
+    calls = {"n": 0}
+
+    @task(cache=False, retries=3)
+    def flaky() -> str:
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise RuntimeError("transient")
+        return "ok"
+
+    @workflow(name="retry_wf")
+    def pipeline() -> str:
+        return flaky()
+
+    spec, nodes, _ = pipeline.trace()
+    assert LocalRunner().execute(spec, nodes)["flaky"] == "ok"
+    assert calls["n"] == 3
+
+
+def test_local_runner_enforces_task_timeout() -> None:
+    @task(cache=False, timeout_seconds=1)
+    def slow() -> str:
+        time.sleep(1.5)
+        return "late"
+
+    @workflow(name="timeout_wf")
+    def pipeline() -> str:
+        return slow()
+
+    spec, nodes, _ = pipeline.trace()
+    runner = LocalRunner()
+    with pytest.raises(TaskTimeoutError, match="timed out"):
+        runner.execute(spec, nodes)
 
 
 def test_quality_gate_halts_pipeline_fail_fast() -> None:

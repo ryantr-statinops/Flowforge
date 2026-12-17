@@ -75,7 +75,11 @@ def quality_gate[**P, R](
             except QualityGateError:
                 raise
             except AssertionError as exc:
-                msg = description or str(exc) or f"Quality gate '{gate_name}' failed assertion"
+                detail = str(exc)
+                if description and detail:
+                    msg = f"{description}: {detail}"
+                else:
+                    msg = description or detail or f"Quality gate '{gate_name}' failed assertion"
                 raise QualityGateError(msg) from exc
 
             if result is False:

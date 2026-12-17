@@ -168,6 +168,10 @@ class WorkflowWrapper[**P, R]:
         from flowforge.dag import build_workflow_spec
 
         ctx = _DagTraceContext(workflow_name=self.name)
+        sla_seconds: float | None = None
+        raw_sla = kwargs.pop("sla_seconds", None)
+        if isinstance(raw_sla, (int, float)):
+            sla_seconds = float(raw_sla)
         token = _ACTIVE_TRACE.set(ctx)
         try:
             result = self.func(*args, **kwargs)
@@ -182,7 +186,11 @@ class WorkflowWrapper[**P, R]:
             name=self.name,
             version=self.version,
             concurrency_limit=self.concurrency_limit,
-            metadata=WorkflowMetadata(owner=self.owner, partition_key=partition_str),
+            metadata=WorkflowMetadata(
+                owner=self.owner,
+                partition_key=partition_str,
+                sla_seconds=sla_seconds,
+            ),
             nodes=list(ctx.nodes.values()),
         )
         return spec, ctx.nodes, terminal_task

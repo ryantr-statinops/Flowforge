@@ -7,6 +7,7 @@ from flowforge.exceptions import (
     FlowforgeError,
     QualityGateError,
     RemoteSubmissionError,
+    TaskTimeoutError,
     WorkflowValidationError,
 )
 from flowforge.finance import Partition, quality_gate
@@ -25,6 +26,7 @@ __all__ = [
     "QualityGateError",
     "RemoteSubmissionError",
     "TaskSpec",
+    "TaskTimeoutError",
     "WorkflowSpec",
     "WorkflowValidationError",
     "quality_gate",

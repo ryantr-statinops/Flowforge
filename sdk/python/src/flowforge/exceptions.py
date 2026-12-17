@@ -17,5 +17,9 @@ class QualityGateError(FlowforgeError):
     """Raised when a fail-fast data quality or reconciliation check fails."""
 
 
+class TaskTimeoutError(FlowforgeError):
+    """Raised when a task exceeds its configured timeout."""
+
+
 class RemoteSubmissionError(FlowforgeError):
     """Raised when communicating with the Go Coordinator fails."""
