@@ -18,12 +18,14 @@ class LocalRunner:
         self.enable_cache = enable_cache
         self._cache: dict[str, tuple[Any, str]] = {}
         self.last_cache_hits: set[str] = set()
+        self.last_merkle_hashes: dict[str, str] = {}
 
     def execute(self, spec: WorkflowSpec, nodes: dict[str, TracedNode]) -> dict[str, Any]:
         """Execute all tasks in topological order and return task outputs by task_id."""
         results: dict[str, Any] = {}
         merkle_hashes: dict[str, str] = {}
         self.last_cache_hits = set()
+        self.last_merkle_hashes = {}
 
         for task_spec in spec.tasks:
             node = nodes[task_spec.task_id]
@@ -39,6 +41,7 @@ class LocalRunner:
                 results[task_spec.task_id] = cached_val
                 merkle_hashes[task_spec.task_id] = cached_hash
                 self.last_cache_hits.add(task_spec.task_id)
+                self.last_merkle_hashes[task_spec.task_id] = cached_hash
                 continue
 
             call_kwargs: dict[str, Any] = dict(task_spec.params)
@@ -48,6 +51,7 @@ class LocalRunner:
             output = self._run_with_retries(node, call_kwargs)
             results[task_spec.task_id] = output
             merkle_hashes[task_spec.task_id] = node_hash
+            self.last_merkle_hashes[task_spec.task_id] = node_hash
 
             if self.enable_cache and task_spec.cache_policy.enabled:
                 self._cache[node_hash] = (output, node_hash)
