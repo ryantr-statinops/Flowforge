@@ -1,0 +1,12 @@
+{"version": 2, "width": 80, "height": 24, "timestamp": 1797472306, "env": {"SHELL": "/bin/bash", "TERM": "xterm-256color"}, "title": "Flowforge showcase demo"}
+[0.01482, "o", "==> Running showcase demo...\r\n"]
+[0.14593, "o", "Flowforge showcase demo: BTC-USD daily research pipeline\r\n"]
+[0.145952, "o", "dataset: examples/showcase_demo/data/btc_usd_daily_2024.csv\r\n\r\n[1/5] Cold run (empty cache)\r\n"]
+[0.1491, "o", "      cache hits: 0  elapsed: 2.72 ms\r\n      metrics: return=52.38% sharpe=1.004 drawdown=-36.94% trades=14\r\n\r\n[2/5] Warm run (identical parameters)\r\n"]
+[0.149316, "o", "      cache hits: 4  elapsed: 0.02 ms  speedup: 116.8x\r\n      metrics: return=52.38% sharpe=1.004 drawdown=-36.94% trades=14  (quality gates always execute)\r\n\r\n[3/5] Partial invalidation (short_window 10 -> 15)\r\n"]
+[0.151465, "o", "      cache hits: ['clean_ohlcv', 'ingest_ohlcv']  elapsed: 1.90 ms\r\n\r\n[4/5] Backfill three partitions\r\n"]
+[0.151816, "o", "      business_date=2024-01-01|ticker=BTC-USD: hits=4 elapsed=0.03 ms return=52.38% sharpe=1.004 drawdown=-36.94% trades=14\r\n"]
+[0.152096, "o", "      business_date=2024-01-02|ticker=BTC-USD: hits=4 elapsed=0.02 ms return=52.38% sharpe=1.004 drawdown=-36.94% trades=14\r\n"]
+[0.152273, "o", "      business_date=2024-01-03|ticker=BTC-USD: hits=4 elapsed=0.02 ms return=52.38% sharpe=1.004 drawdown=-36.94% trades=14\r\n"]
+[0.152761, "o", "\r\n[5/5] Quality gate failure (min_trades=100)\r\n"]
+[0.152969, "o", "      QualityGateError: Backtest must trade enough and keep drawdown bounded\r\n\r\nMerkle lineage\r\n      ingest_ohlcv         132a7ce6c16b\r\n      clean_ohlcv          2e69a1e86c4f <- ingest_ohlcv\r\n      compute_features     1acbfa62a0b6 <- clean_ohlcv\r\n      run_backtest         d947ec4821a7 <- compute_features\r\n      validate_backtest    ad931c4baa88 <- run_backtest\r\n\r\nlineage manifest: /home/ryantran/Projects/Flowforge/.demo/lineage.json\r\n"]
