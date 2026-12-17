@@ -22,7 +22,7 @@ DATA_PATH = Path(__file__).resolve().parent / "data" / "btc_usd_daily_2024.csv"
 ARTIFACT_DIR = Path(__file__).resolve().parents[2] / ".demo"
 
 
-def run_once(runner: LocalRunner, **params: Any) -> tuple[dict[str, float], float, list[str]]:
+def run_once(runner: LocalRunner, **params: Any) -> tuple[dict[str, Any], float, list[str]]:
     """Trace and execute the workflow, returning terminal result, elapsed ms, and cache hits."""
     spec, nodes, terminal_task = btc_research_pipeline.trace(path=str(DATA_PATH), **params)
     started = time.perf_counter()
@@ -33,12 +33,15 @@ def run_once(runner: LocalRunner, **params: Any) -> tuple[dict[str, float], floa
     return results[terminal_task], elapsed_ms, sorted(runner.last_cache_hits)
 
 
-def describe(result: dict[str, float]) -> str:
+def describe(result: dict[str, Any]) -> str:
+    metrics = result["metrics"]
+    quality = result["quality"]
     return (
-        f"return={result['total_return'] * 100:.2f}% "
-        f"sharpe={result['sharpe']} "
-        f"drawdown={result['max_drawdown'] * 100:.2f}% "
-        f"trades={result['trades']:.0f}"
+        f"return={metrics['total_return'] * 100:.2f}% "
+        f"sharpe={metrics['sharpe']} "
+        f"drawdown={metrics['max_drawdown'] * 100:.2f}% "
+        f"trades={metrics['trades']:.0f} "
+        f"rows={quality['rows']} null_rate={quality['null_rate']}"
     )
 
 

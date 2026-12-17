@@ -54,23 +54,28 @@ def test_workflow_returns_deterministic_metrics(tmp_path: Path) -> None:
     first = pipeline.btc_research_pipeline.run(artifact_root=str(tmp_path))
     second = pipeline.btc_research_pipeline.run(artifact_root=str(tmp_path))
     assert first == second
-    assert first["trades"] >= 5
-    assert first["max_drawdown"] >= -0.5
+    assert first["metrics"]["trades"] >= 5
+    assert first["metrics"]["max_drawdown"] >= -0.5
+    assert first["quality"]["rows"] == 366
+    assert first["quality"]["null_rate"] == 0.0
 
 
 def test_partition_writer_is_idempotent(tmp_path: Path) -> None:
     key = "business_date=2024-01-02|ticker=BTC-USD"
     metrics = {"trades": 3.0, "total_return": 0.1}
-    first = pipeline.write_partition_artifact(partition_key=key, result=metrics, root=str(tmp_path))
-    second = pipeline.write_partition_artifact(
-        partition_key=key, result=metrics, root=str(tmp_path)
+    quality = {"rows": 30, "null_rate": 0.0}
+    first = pipeline.write_partition_artifact(
+        partition_key=key, result=metrics, quality=quality, root=str(tmp_path)
     )
-    assert first == second == metrics
+    second = pipeline.write_partition_artifact(
+        partition_key=key, result=metrics, quality=quality, root=str(tmp_path)
+    )
+    assert first == second
     files = list((tmp_path / "partitions").glob("*.json"))
     assert len(files) == 1
     assert not list((tmp_path / "partitions").glob("*.tmp"))
     payload = json.loads(files[0].read_text())
-    assert payload == {"partition_key": key, "metrics": metrics}
+    assert payload == {"partition_key": key, "metrics": metrics, "quality": quality}
 
 
 def test_quality_gate_rejects_a_sparse_strategy() -> None:

@@ -62,6 +62,49 @@ def select_window(
     return [row for row in rows if start <= date.fromisoformat(row["date"]) <= end]
 
 
+@quality_gate(description="Rows must match the expected schema and quality thresholds")
+def validate_quality(
+    rows: list[Row],
+    expected_columns: tuple[str, ...] = ("date", "open", "high", "low", "close", "volume"),
+    max_null_rate: float = 0.01,
+    min_rows: int = 20,
+    max_rows: int = 400,
+) -> list[Row]:
+    """Fail fast on schema drift, excessive nulls, or an unexpected row count."""
+    assert rows, "no rows to validate"
+    missing = [column for column in expected_columns if column not in rows[0]]
+    assert not missing, f"schema drift, missing columns: {missing}"
+    for row in rows:
+        for column in expected_columns[1:]:
+            value = row.get(column)
+            assert isinstance(value, (int, float)) and not isinstance(value, bool), (
+                f"schema drift, column {column} is not numeric: {value!r}"
+            )
+    nulls = sum(1 for row in rows for column in expected_columns if row.get(column) is None)
+    null_rate = nulls / (len(rows) * len(expected_columns))
+    assert null_rate <= max_null_rate, f"null rate {null_rate:.4f} above limit {max_null_rate}"
+    assert min_rows <= len(rows) <= max_rows, (
+        f"row count {len(rows)} outside [{min_rows}, {max_rows}]"
+    )
+    return rows
+
+
+@task(cache=True)
+def summarize_quality(
+    rows: list[Row],
+    expected_columns: tuple[str, ...] = ("date", "open", "high", "low", "close", "volume"),
+) -> dict[str, Any]:
+    """Build the quality report persisted next to each partition artifact."""
+    nulls = sum(1 for row in rows for column in expected_columns if row.get(column) is None)
+    return {
+        "rows": len(rows),
+        "columns": list(expected_columns),
+        "null_rate": round(nulls / (len(rows) * len(expected_columns)), 6),
+        "date_min": rows[0]["date"],
+        "date_max": rows[-1]["date"],
+    }
+
+
 @task(cache=True)
 def compute_features(
     rows: list[Row],
@@ -147,17 +190,18 @@ def validate_backtest(
 def write_partition_artifact(
     partition_key: str,
     result: dict[str, float],
+    quality: dict[str, Any],
     root: str = str(ARTIFACT_ROOT),
-) -> dict[str, float]:
+) -> dict[str, Any]:
     """Atomically overwrite one JSON document per partition; reruns are idempotent."""
     safe_key = partition_key.replace("|", "__").replace("=", "-").replace("/", "_")
     target = Path(root) / "partitions" / f"{safe_key}.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_suffix(".tmp")
-    payload = {"partition_key": partition_key, "metrics": result}
+    payload = {"partition_key": partition_key, "metrics": result, "quality": quality}
     tmp.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
     os.replace(tmp, target)
-    return result
+    return payload
 
 
 @workflow(name="btc_research_demo", concurrency_limit=8)
@@ -172,7 +216,7 @@ def btc_research_pipeline(
     window_days: int = 30,
     artifact_root: str = str(ARTIFACT_ROOT),
     partition_key: str | None = None,
-) -> dict[str, float]:
+) -> dict[str, Any]:
     if partition_date is None:
         partition_date = _partition_date_from_key(partition_key)
     rows = ingest_ohlcv(path=path)
@@ -182,8 +226,10 @@ def btc_research_pipeline(
         partition_date=partition_date,
         window_days=window_days,
     )
+    validated_rows = validate_quality(rows=window)
+    quality = summarize_quality(rows=validated_rows)
     features = compute_features(
-        rows=window,
+        rows=validated_rows,
         short_window=short_window,
         long_window=long_window,
     )
@@ -196,6 +242,7 @@ def btc_research_pipeline(
     return write_partition_artifact(
         partition_key=partition_key or "ad-hoc",
         result=validated,
+        quality=quality,
         root=artifact_root,
     )
 
