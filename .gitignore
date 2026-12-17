@@ -42,6 +42,7 @@ tmp/
 
 # Logs and debug files
 *.log
+!examples/showcase_demo/evidence/*.log
 logs/
 pprof/
 cpu.pprof
