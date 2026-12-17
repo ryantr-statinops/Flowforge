@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import math
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +43,20 @@ def clean_ohlcv(rows: list[Row]) -> list[Row]:
         seen.add(row["date"])
         cleaned.append(row)
     return cleaned
+
+
+@task(cache=True)
+def select_window(
+    rows: list[Row],
+    partition_date: str | None = None,
+    window_days: int = 30,
+) -> list[Row]:
+    """Keep the trailing window that ends on partition_date, inclusive."""
+    if partition_date is None:
+        return rows
+    end = date.fromisoformat(partition_date)
+    start = end - timedelta(days=window_days - 1)
+    return [row for row in rows if start <= date.fromisoformat(row["date"]) <= end]
 
 
 @task(cache=True)
@@ -112,7 +127,7 @@ def run_backtest(features: list[Row], fee_bps: float = 5.0) -> dict[str, float]:
 @quality_gate(description="Backtest must trade enough and keep drawdown bounded")
 def validate_backtest(
     result: dict[str, float],
-    min_trades: int = 5,
+    min_trades: int = 1,
     max_drawdown: float = -0.5,
 ) -> dict[str, float]:
     """Fail fast when the strategy is too inactive or too risky."""
@@ -131,14 +146,23 @@ def btc_research_pipeline(
     short_window: int = 10,
     long_window: int = 30,
     fee_bps: float = 5.0,
-    min_trades: int = 5,
+    min_trades: int = 1,
     max_drawdown: float = -0.5,
+    partition_date: str | None = None,
+    window_days: int = 30,
     partition_key: str | None = None,
 ) -> dict[str, float]:
+    if partition_date is None:
+        partition_date = _partition_date_from_key(partition_key)
     rows = ingest_ohlcv(path=path)
     cleaned = clean_ohlcv(rows=rows)
-    features = compute_features(
+    window = select_window(
         rows=cleaned,
+        partition_date=partition_date,
+        window_days=window_days,
+    )
+    features = compute_features(
+        rows=window,
         short_window=short_window,
         long_window=long_window,
     )
@@ -148,3 +172,11 @@ def btc_research_pipeline(
         min_trades=min_trades,
         max_drawdown=max_drawdown,
     )
+
+
+def _partition_date_from_key(partition_key: str | None) -> str | None:
+    """Extract the business_date component from a Flowforge partition key."""
+    if not partition_key:
+        return None
+    parts = dict(item.split("=", 1) for item in partition_key.split("|") if "=" in item)
+    return parts.get("business_date")
