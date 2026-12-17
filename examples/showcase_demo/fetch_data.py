@@ -46,9 +46,13 @@ def fetch_ohlcv(symbol: str, start: str, end: str) -> list[dict[str, Any]]:
     quote = (result.get("indicators", {}).get("quote") or [{}])[0]
 
     rows: list[dict[str, Any]] = []
+    end_date = datetime.fromisoformat(end).date()
     for index, timestamp in enumerate(timestamps):
+        candle_date = datetime.fromtimestamp(timestamp, tz=UTC).date()
+        if candle_date >= end_date:
+            continue
         candle = {
-            "date": datetime.fromtimestamp(timestamp, tz=UTC).date().isoformat(),
+            "date": candle_date.isoformat(),
             "open": quote.get("open", [])[index],
             "high": quote.get("high", [])[index],
             "low": quote.get("low", [])[index],
