@@ -75,6 +75,22 @@ Traditional orchestrators impose a severe scheduling latency penalty between con
 
 ---
 
+## Showcase Demo
+
+Run the five-minute local demo (no Docker required):
+
+```bash
+make demo
+```
+
+It executes a BTC-USD research pipeline, shows cold versus warm Merkle cache timings, partial invalidation, a three-partition backfill, a failing quality gate, and the resulting lineage tree. See [examples/showcase_demo](examples/showcase_demo/README.md) for the walkthrough, or replay the terminal recording:
+
+```bash
+asciinema play examples/showcase_demo/demo.cast
+```
+
+---
+
 ## Quickstart Teaser
 
 ```python

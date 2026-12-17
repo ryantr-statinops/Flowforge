@@ -108,11 +108,14 @@ def test_workflow_compile_and_local_runner_with_cache() -> None:
     assert first_res["calc"] == 101.0
     assert calls == {"fetch": 1, "calc": 1}
     assert runner.last_cache_hits == set()
+    first_hashes = dict(runner.last_merkle_hashes)
+    assert set(first_hashes) == {"fetch", "calc"}
 
     second_res = runner.execute(spec, nodes)
     assert second_res["calc"] == 101.0
     assert calls == {"fetch": 1, "calc": 1}
     assert runner.last_cache_hits == {"fetch", "calc"}
+    assert runner.last_merkle_hashes == first_hashes
 
 
 def test_quality_gate_halts_pipeline_fail_fast() -> None:

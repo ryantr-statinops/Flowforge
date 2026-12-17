@@ -45,11 +45,11 @@ Goal: the repository looks shipped, not work in progress.
 
 Goal: a reviewer can see value before reading code.
 
-- [ ] Build one reproducible pipeline on a real dataset, for example NYC Taxi or crypto OHLCV: ingest, clean, features, backtest, quality gate.
-- [ ] Provide `make demo` or `flowforge demo` that runs the pipeline with no manual setup.
-- [ ] Record a short GIF or asciinema cast and place it at the top of `README.md`.
-- [ ] Show the warm run hitting the Merkle cache and finishing dramatically faster than the cold run.
-- [ ] Demonstrate partition backfill, a failing quality gate, and artifact lineage in the same demo or a second short demo.
+- [x] Build one reproducible pipeline on a real dataset, for example NYC Taxi or crypto OHLCV: ingest, clean, features, backtest, quality gate.
+- [x] Provide `make demo` or `flowforge demo` that runs the pipeline with no manual setup.
+- [x] Record a short GIF or asciinema cast and place it at the top of `README.md`.
+- [x] Show the warm run hitting the Merkle cache and finishing dramatically faster than the cold run.
+- [x] Demonstrate partition backfill, a failing quality gate, and artifact lineage in the same demo or a second short demo.
 
 ---
 

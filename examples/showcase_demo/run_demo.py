@@ -1,0 +1,104 @@
+"""Five-minute showcase demo for the Flowforge local runner.
+
+Runs the BTC-USD research pipeline four ways against one LocalRunner:
+cold, warm (full cache hit), partial invalidation, and a failing quality gate.
+It also backfills three partitions and prints the Merkle lineage tree.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from typing import Any
+
+from flowforge import Partition
+from flowforge.exceptions import QualityGateError
+from flowforge.runner.local import LocalRunner
+
+from pipeline import btc_research_pipeline
+
+DATA_PATH = Path(__file__).resolve().parent / "data" / "btc_usd_daily_2024.csv"
+ARTIFACT_DIR = Path(__file__).resolve().parents[2] / ".demo"
+
+
+def run_once(runner: LocalRunner, **params: Any) -> tuple[dict[str, float], float, list[str]]:
+    """Trace and execute the workflow, returning terminal result, elapsed ms, and cache hits."""
+    spec, nodes, terminal_task = btc_research_pipeline.trace(path=str(DATA_PATH), **params)
+    started = time.perf_counter()
+    results = runner.execute(spec, nodes)
+    elapsed_ms = (time.perf_counter() - started) * 1000.0
+    if terminal_task is None:
+        raise RuntimeError("workflow has no terminal task")
+    return results[terminal_task], elapsed_ms, sorted(runner.last_cache_hits)
+
+
+def describe(result: dict[str, float]) -> str:
+    return (
+        f"return={result['total_return'] * 100:.2f}% "
+        f"sharpe={result['sharpe']} "
+        f"drawdown={result['max_drawdown'] * 100:.2f}% "
+        f"trades={result['trades']:.0f}"
+    )
+
+
+def main() -> int:
+    runner = LocalRunner(enable_cache=True)
+    print("Flowforge showcase demo: BTC-USD daily research pipeline")
+    print(f"dataset: {DATA_PATH.relative_to(DATA_PATH.parents[3])}")
+
+    print("\n[1/5] Cold run (empty cache)")
+    cold_result, cold_ms, cold_hits = run_once(runner)
+    print(f"      cache hits: {len(cold_hits)}  elapsed: {cold_ms:.2f} ms")
+    print(f"      metrics: {describe(cold_result)}")
+
+    print("\n[2/5] Warm run (identical parameters)")
+    warm_result, warm_ms, warm_hits = run_once(runner)
+    speedup = cold_ms / warm_ms if warm_ms > 0 else 0.0
+    print(f"      cache hits: {len(warm_hits)}  elapsed: {warm_ms:.2f} ms  speedup: {speedup:.1f}x")
+    print(f"      metrics: {describe(warm_result)}  (quality gates always execute)")
+
+    print("\n[3/5] Partial invalidation (short_window 10 -> 15)")
+    _, partial_ms, partial_hits = run_once(runner, short_window=15)
+    print(f"      cache hits: {sorted(partial_hits)}  elapsed: {partial_ms:.2f} ms")
+
+    print("\n[4/5] Backfill three partitions")
+    for day in ("2024-01-01", "2024-01-02", "2024-01-03"):
+        key = Partition(business_date=day, ticker="BTC-USD").key()
+        result, elapsed_ms, hits = run_once(runner, partition_key=key)
+        print(f"      {key}: hits={len(hits)} elapsed={elapsed_ms:.2f} ms {describe(result)}")
+
+    spec, _, _ = btc_research_pipeline.trace(path=str(DATA_PATH))
+    lineage = {
+        "workflow": spec.name,
+        "partition_key": spec.metadata.partition_key,
+        "tasks": [
+            {
+                "task_id": task.task_id,
+                "dependencies": task.dependencies,
+                "merkle_hash": runner.last_merkle_hashes.get(task.task_id, ""),
+            }
+            for task in spec.tasks
+        ],
+    }
+    ARTIFACT_DIR.mkdir(exist_ok=True)
+    manifest = ARTIFACT_DIR / "lineage.json"
+    manifest.write_text(json.dumps(lineage, indent=2) + "\n")
+
+    print("\n[5/5] Quality gate failure (min_trades=100)")
+    try:
+        run_once(runner, min_trades=100)
+    except QualityGateError as exc:
+        print(f"      QualityGateError: {exc}")
+
+    print("\nMerkle lineage")
+    for task in lineage["tasks"]:
+        short_hash = task["merkle_hash"][:12] or "(not executed)"
+        deps = f" <- {', '.join(task['dependencies'])}" if task["dependencies"] else ""
+        print(f"      {task['task_id']:<20} {short_hash}{deps}")
+    print(f"\nlineage manifest: {manifest}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

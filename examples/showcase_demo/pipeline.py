@@ -1,0 +1,150 @@
+"""Showcase demo: BTC-USD daily research pipeline with Merkle caching and quality gates."""
+
+from __future__ import annotations
+
+import csv
+import math
+from pathlib import Path
+from typing import Any
+
+from flowforge import quality_gate, task, workflow
+
+DATA_PATH = Path(__file__).resolve().parent / "data" / "btc_usd_daily_2024.csv"
+
+Row = dict[str, Any]
+
+
+@task(cache=True)
+def ingest_ohlcv(path: str = str(DATA_PATH)) -> list[Row]:
+    """Load the committed Yahoo Finance snapshot as typed candles."""
+    with open(path, newline="") as handle:
+        return [
+            {
+                "date": record["date"],
+                "open": float(record["open"]),
+                "high": float(record["high"]),
+                "low": float(record["low"]),
+                "close": float(record["close"]),
+                "volume": float(record["volume"]),
+            }
+            for record in csv.DictReader(handle)
+        ]
+
+
+@task(cache=True)
+def clean_ohlcv(rows: list[Row]) -> list[Row]:
+    """Sort chronologically, deduplicate dates, and drop invalid candles."""
+    seen: set[str] = set()
+    cleaned: list[Row] = []
+    for row in sorted(rows, key=lambda item: item["date"]):
+        if row["date"] in seen or row["close"] <= 0 or row["high"] < row["low"]:
+            continue
+        seen.add(row["date"])
+        cleaned.append(row)
+    return cleaned
+
+
+@task(cache=True)
+def compute_features(
+    rows: list[Row],
+    short_window: int = 10,
+    long_window: int = 30,
+) -> list[Row]:
+    """Attach moving averages, daily returns, and rolling volatility."""
+    closes = [row["close"] for row in rows]
+    returns: list[float] = []
+    features: list[Row] = []
+    for index, row in enumerate(rows):
+        daily_return = 0.0 if index == 0 else (closes[index] - closes[index - 1]) / closes[index - 1]
+        returns.append(daily_return)
+        recent = returns[max(0, index - 19) : index + 1]
+        mean = sum(recent) / len(recent)
+        variance = sum((value - mean) ** 2 for value in recent) / max(1, len(recent) - 1)
+        features.append(
+            {
+                **row,
+                "return": daily_return,
+                "sma_short": sum(closes[max(0, index - short_window + 1) : index + 1])
+                / len(closes[max(0, index - short_window + 1) : index + 1]),
+                "sma_long": sum(closes[max(0, index - long_window + 1) : index + 1])
+                / len(closes[max(0, index - long_window + 1) : index + 1]),
+                "volatility_20": math.sqrt(variance),
+            }
+        )
+    return features
+
+
+@task(cache=True)
+def run_backtest(features: list[Row], fee_bps: float = 5.0) -> dict[str, float]:
+    """Go long when the short SMA leads the long SMA, flat otherwise."""
+    fee = fee_bps / 10_000.0
+    equity = 1.0
+    peak = 1.0
+    max_drawdown = 0.0
+    position = 0
+    trades = 0
+    strategy_returns: list[float] = []
+
+    for row in features:
+        signal = 1 if row["sma_short"] > row["sma_long"] else 0
+        if signal != position:
+            equity *= 1.0 - fee
+            trades += 1
+            position = signal
+        position_return = position * row["return"]
+        strategy_returns.append(position_return)
+        equity *= 1.0 + position_return
+        peak = max(peak, equity)
+        max_drawdown = min(max_drawdown, equity / peak - 1.0)
+
+    mean = sum(strategy_returns) / len(strategy_returns)
+    variance = sum((value - mean) ** 2 for value in strategy_returns) / max(1, len(strategy_returns) - 1)
+    stddev = math.sqrt(variance)
+    sharpe = mean / stddev * math.sqrt(252) if stddev > 0 else 0.0
+    return {
+        "total_return": round(equity - 1.0, 4),
+        "sharpe": round(sharpe, 3),
+        "max_drawdown": round(max_drawdown, 4),
+        "trades": float(trades),
+    }
+
+
+@quality_gate(description="Backtest must trade enough and keep drawdown bounded")
+def validate_backtest(
+    result: dict[str, float],
+    min_trades: int = 5,
+    max_drawdown: float = -0.5,
+) -> dict[str, float]:
+    """Fail fast when the strategy is too inactive or too risky."""
+    assert result["trades"] >= min_trades, (
+        f"expected at least {min_trades} trades, got {result['trades']:.0f}"
+    )
+    assert result["max_drawdown"] >= max_drawdown, (
+        f"max drawdown {result['max_drawdown']} breached limit {max_drawdown}"
+    )
+    return result
+
+
+@workflow(name="btc_research_demo", concurrency_limit=8)
+def btc_research_pipeline(
+    path: str = str(DATA_PATH),
+    short_window: int = 10,
+    long_window: int = 30,
+    fee_bps: float = 5.0,
+    min_trades: int = 5,
+    max_drawdown: float = -0.5,
+    partition_key: str | None = None,
+) -> dict[str, float]:
+    rows = ingest_ohlcv(path=path)
+    cleaned = clean_ohlcv(rows=rows)
+    features = compute_features(
+        rows=cleaned,
+        short_window=short_window,
+        long_window=long_window,
+    )
+    result = run_backtest(features=features, fee_bps=fee_bps)
+    return validate_backtest(
+        result=result,
+        min_trades=min_trades,
+        max_drawdown=max_drawdown,
+    )

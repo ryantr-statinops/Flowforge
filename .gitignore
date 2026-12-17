@@ -51,6 +51,7 @@ trace.out
 # Docker local overrides and volumes
 docker-compose.override.yml
 .docker-data/
+.demo/
 
 # Environment files and credentials
 .env
