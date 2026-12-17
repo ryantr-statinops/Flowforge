@@ -93,3 +93,15 @@ Flowforge supports both bare-metal deployment and OCI container deployment manag
 
 * **Network isolation**: Workers interact with the Engine exclusively through an internal Docker bridge network on gRPC port `9090`.
 * **Zero Host Pollution**: All database states and artifacts are maintained in named Docker volumes (`postgres_data`).
+
+---
+
+## 5. SDK Execution Policies
+
+The Python SDK mirrors the engine's execution policies for local runs:
+
+- **Retries**: `@task(retries=N)` maps to `RetryPolicy.max_attempts`. The local runner retries generic exceptions with capped exponential backoff; quality gates and timeouts are never retried.
+- **Timeouts**: `@task(timeout_seconds=N)` is enforced by the local runner. On the main thread it uses `SIGALRM`; inside worker threads it falls back to a future with a timeout, which cannot kill the running task. The distributed worker sandbox enforces the same deadline on a subprocess.
+- **SLA**: `sla_seconds` is carried in `WorkflowMetadata` and evaluated by callers against measured wall-clock time.
+- **Lineage**: `LocalRunner.last_merkle_hashes` exposes the Merkle hash per task after each execution, enabling text, JSON, and DOT exports.
+- **Delta Lake**: `flowforge.io` exposes optional `read_delta_artifact` and `write_delta_artifact` helpers backed by `deltalake`, with a clear error when the extra is missing.
