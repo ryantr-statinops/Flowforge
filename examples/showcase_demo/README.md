@@ -38,11 +38,20 @@ python3 examples/showcase_demo/fetch_data.py
 |---|---|---|
 | `ingest_ohlcv` | Load the committed CSV snapshot into typed candles | Yes |
 | `clean_ohlcv` | Sort, deduplicate, and drop invalid candles | Yes |
+| `select_window` | Keep the trailing 30 days ending at the partition date | Yes |
 | `compute_features` | Daily return, short/long SMA, 20-day volatility | Yes |
 | `run_backtest` | Long when short SMA leads long SMA, flat otherwise; fees applied per trade | Yes |
 | `validate_backtest` | Quality gate: minimum trades and bounded drawdown | No, gates always execute |
+| `write_partition_artifact` | Atomically overwrite one JSON document per partition | No, always executes |
 
 The workflow is defined in [`pipeline.py`](pipeline.py) as `btc_research_pipeline`.
+
+## Incremental Runs and Idempotency
+
+- A partition is a `Partition(business_date=...)` key. The workflow extracts the date and keeps the trailing 30-day window ending on it.
+- `write_partition_artifact` writes `.demo/partitions/<key>.json` through a temporary file and `os.replace`, so a rerun replaces the partition document instead of appending a second copy.
+- The writer is deliberately uncached: even when upstream tasks are Merkle cache hits, the artifact is rewritten deterministically.
+- Merkle cache keys combine the task AST hash, task parameters, and upstream hashes. Changing one parameter invalidates only the affected subgraph; unchanged upstream tasks still hit.
 
 ---
 
