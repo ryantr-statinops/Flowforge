@@ -7,7 +7,7 @@ import math
 from pathlib import Path
 from typing import Any
 
-from flowforge import task, workflow
+from flowforge import quality_gate, task, workflow
 
 DATA_PATH = Path(__file__).resolve().parent / "data" / "btc_usd_daily_2024.csv"
 
@@ -109,12 +109,30 @@ def run_backtest(features: list[Row], fee_bps: float = 5.0) -> dict[str, float]:
     }
 
 
+@quality_gate(description="Backtest must trade enough and keep drawdown bounded")
+def validate_backtest(
+    result: dict[str, float],
+    min_trades: int = 5,
+    max_drawdown: float = -0.5,
+) -> dict[str, float]:
+    """Fail fast when the strategy is too inactive or too risky."""
+    assert result["trades"] >= min_trades, (
+        f"expected at least {min_trades} trades, got {result['trades']:.0f}"
+    )
+    assert result["max_drawdown"] >= max_drawdown, (
+        f"max drawdown {result['max_drawdown']} breached limit {max_drawdown}"
+    )
+    return result
+
+
 @workflow(name="btc_research_demo", concurrency_limit=8)
 def btc_research_pipeline(
     path: str = str(DATA_PATH),
     short_window: int = 10,
     long_window: int = 30,
     fee_bps: float = 5.0,
+    min_trades: int = 5,
+    max_drawdown: float = -0.5,
     partition_key: str | None = None,
 ) -> dict[str, float]:
     rows = ingest_ohlcv(path=path)
@@ -124,4 +142,9 @@ def btc_research_pipeline(
         short_window=short_window,
         long_window=long_window,
     )
-    return run_backtest(features=features, fee_bps=fee_bps)
+    result = run_backtest(features=features, fee_bps=fee_bps)
+    return validate_backtest(
+        result=result,
+        min_trades=min_trades,
+        max_drawdown=max_drawdown,
+    )
