@@ -102,7 +102,7 @@ def test_quality_gate_rejects_non_numeric_values() -> None:
 
 def test_quality_gate_rejects_excess_nulls() -> None:
     rows = [_valid_row() for _ in range(30)]
-    rows[0]["close"] = None
+    rows[0]["date"] = None
     with pytest.raises(QualityGateError, match="null rate"):
         pipeline.validate_quality(rows=rows, max_null_rate=0.0)
 
