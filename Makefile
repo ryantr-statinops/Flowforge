@@ -1,4 +1,4 @@
-.PHONY: help setup proto lint test test-race test-bench test-e2e build docker-build docker-up docker-down clean
+.PHONY: help setup proto lint test test-race test-bench test-e2e demo build docker-build docker-up docker-down clean
 
 SHELL := /bin/bash
 GO_FILES := $(shell find engine -name '*.go' 2>/dev/null)
@@ -50,6 +50,10 @@ test-bench: ## Run Go benchmarks
 test-e2e: build ## Build engine binary and run distributed Python-Go E2E tests
 	@echo "==> Running distributed E2E integration tests..."
 	@cd sdk/python && uv run pytest tests/test_e2e_distributed.py -v
+
+demo: ## Run the five-minute showcase demo
+	@echo "==> Running showcase demo..."
+	@cd examples/showcase_demo && uv run --project ../../sdk/python python run_demo.py
 
 build: ## Build Go engine binary
 	@echo "==> Building Flowforge engine binary..."
