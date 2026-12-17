@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import csv
+import json
 import math
+import os
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -11,6 +13,7 @@ from typing import Any
 from flowforge import quality_gate, task, workflow
 
 DATA_PATH = Path(__file__).resolve().parent / "data" / "btc_usd_daily_2024.csv"
+ARTIFACT_ROOT = Path(__file__).resolve().parents[2] / ".demo"
 
 Row = dict[str, Any]
 
@@ -140,6 +143,23 @@ def validate_backtest(
     return result
 
 
+@task(cache=False)
+def write_partition_artifact(
+    partition_key: str,
+    result: dict[str, float],
+    root: str = str(ARTIFACT_ROOT),
+) -> dict[str, float]:
+    """Atomically overwrite one JSON document per partition; reruns are idempotent."""
+    safe_key = partition_key.replace("|", "__").replace("=", "-").replace("/", "_")
+    target = Path(root) / "partitions" / f"{safe_key}.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".tmp")
+    payload = {"partition_key": partition_key, "metrics": result}
+    tmp.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+    os.replace(tmp, target)
+    return result
+
+
 @workflow(name="btc_research_demo", concurrency_limit=8)
 def btc_research_pipeline(
     path: str = str(DATA_PATH),
@@ -150,6 +170,7 @@ def btc_research_pipeline(
     max_drawdown: float = -0.5,
     partition_date: str | None = None,
     window_days: int = 30,
+    artifact_root: str = str(ARTIFACT_ROOT),
     partition_key: str | None = None,
 ) -> dict[str, float]:
     if partition_date is None:
@@ -167,10 +188,15 @@ def btc_research_pipeline(
         long_window=long_window,
     )
     result = run_backtest(features=features, fee_bps=fee_bps)
-    return validate_backtest(
+    validated = validate_backtest(
         result=result,
         min_trades=min_trades,
         max_drawdown=max_drawdown,
+    )
+    return write_partition_artifact(
+        partition_key=partition_key or "ad-hoc",
+        result=validated,
+        root=artifact_root,
     )
 
 

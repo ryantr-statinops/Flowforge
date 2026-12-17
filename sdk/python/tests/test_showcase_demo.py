@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 from types import ModuleType
 
@@ -49,12 +50,27 @@ def test_clean_deduplicates_and_drops_invalid_candles() -> None:
     assert cleaned[0]["close"] == 1.5
 
 
-def test_workflow_returns_deterministic_metrics() -> None:
-    first = pipeline.btc_research_pipeline.run()
-    second = pipeline.btc_research_pipeline.run()
+def test_workflow_returns_deterministic_metrics(tmp_path: Path) -> None:
+    first = pipeline.btc_research_pipeline.run(artifact_root=str(tmp_path))
+    second = pipeline.btc_research_pipeline.run(artifact_root=str(tmp_path))
     assert first == second
     assert first["trades"] >= 5
     assert first["max_drawdown"] >= -0.5
+
+
+def test_partition_writer_is_idempotent(tmp_path: Path) -> None:
+    key = "business_date=2024-01-02|ticker=BTC-USD"
+    metrics = {"trades": 3.0, "total_return": 0.1}
+    first = pipeline.write_partition_artifact(partition_key=key, result=metrics, root=str(tmp_path))
+    second = pipeline.write_partition_artifact(
+        partition_key=key, result=metrics, root=str(tmp_path)
+    )
+    assert first == second == metrics
+    files = list((tmp_path / "partitions").glob("*.json"))
+    assert len(files) == 1
+    assert not list((tmp_path / "partitions").glob("*.tmp"))
+    payload = json.loads(files[0].read_text())
+    assert payload == {"partition_key": key, "metrics": metrics}
 
 
 def test_quality_gate_rejects_a_sparse_strategy() -> None:
