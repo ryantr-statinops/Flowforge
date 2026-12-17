@@ -6,6 +6,7 @@ import csv
 import json
 import math
 import os
+import time
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -186,6 +187,25 @@ def validate_backtest(
     return result
 
 
+@task(cache=False, retries=3)
+def flaky_upstream(attempt_file: str, fail_times: int = 2) -> dict[str, Any]:
+    """Fail a few times before succeeding to exercise the retry policy."""
+    path = Path(attempt_file)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    attempt = int(path.read_text()) + 1 if path.exists() else 1
+    path.write_text(str(attempt))
+    if attempt <= fail_times:
+        raise RuntimeError(f"transient upstream error on attempt {attempt}")
+    return {"attempts": attempt, "status": "OK"}
+
+
+@task(cache=False, retries=1, timeout_seconds=1)
+def slow_download(seconds: float = 2.0) -> str:
+    """Sleep longer than the timeout to demonstrate a hard deadline."""
+    time.sleep(seconds)
+    return "downloaded"
+
+
 @task(cache=False)
 def write_partition_artifact(
     partition_key: str,
@@ -215,6 +235,9 @@ def btc_research_pipeline(
     partition_date: str | None = None,
     window_days: int = 30,
     artifact_root: str = str(ARTIFACT_ROOT),
+    retry_demo: bool = False,
+    timeout_demo: bool = False,
+    attempt_file: str = str(ARTIFACT_ROOT / "attempts.txt"),
     partition_key: str | None = None,
 ) -> dict[str, Any]:
     if partition_date is None:
@@ -239,6 +262,10 @@ def btc_research_pipeline(
         min_trades=min_trades,
         max_drawdown=max_drawdown,
     )
+    if retry_demo:
+        flaky_upstream(attempt_file=attempt_file)
+    if timeout_demo:
+        slow_download(seconds=2.0)
     return write_partition_artifact(
         partition_key=partition_key or "ad-hoc",
         result=validated,

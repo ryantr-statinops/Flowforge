@@ -120,6 +120,25 @@ def test_workflow_compile_and_local_runner_with_cache() -> None:
     assert runner.last_merkle_hashes == first_hashes
 
 
+def test_local_runner_retries_transient_failures() -> None:
+    calls = {"n": 0}
+
+    @task(cache=False, retries=3)
+    def flaky() -> str:
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise RuntimeError("transient")
+        return "ok"
+
+    @workflow(name="retry_wf")
+    def pipeline() -> str:
+        return flaky()
+
+    spec, nodes, _ = pipeline.trace()
+    assert LocalRunner().execute(spec, nodes)["flaky"] == "ok"
+    assert calls["n"] == 3
+
+
 def test_local_runner_enforces_task_timeout() -> None:
     @task(cache=False, timeout_seconds=1)
     def slow() -> str:

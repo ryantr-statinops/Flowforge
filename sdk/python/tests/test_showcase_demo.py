@@ -113,6 +113,11 @@ def test_quality_gate_rejects_unexpected_row_count() -> None:
         pipeline.validate_quality(rows=rows)
 
 
+def test_workflow_metadata_carries_sla() -> None:
+    spec = pipeline.btc_research_pipeline.compile(sla_seconds=2.5)
+    assert spec.metadata.sla_seconds == 2.5
+
+
 def test_quality_summary_reports_the_window() -> None:
     rows = [_valid_row(f"2024-01-{day:02d}") for day in range(1, 11)]
     summary = pipeline.summarize_quality(rows=rows)

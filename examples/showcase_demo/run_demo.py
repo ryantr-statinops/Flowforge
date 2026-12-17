@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from flowforge import Partition
-from flowforge.exceptions import QualityGateError
+from flowforge.exceptions import QualityGateError, TaskTimeoutError
 from flowforge.runner.local import LocalRunner
 
 from pipeline import btc_research_pipeline
@@ -50,23 +50,23 @@ def main() -> int:
     print("Flowforge showcase demo: BTC-USD daily research pipeline")
     print(f"dataset: {DATA_PATH.relative_to(DATA_PATH.parents[3])}")
 
-    print("\n[1/5] Cold run (empty cache)")
+    print("\n[1/7] Cold run (empty cache)")
     cold_result, cold_ms, cold_hits = run_once(runner)
     print(f"      cache hits: {len(cold_hits)}  elapsed: {cold_ms:.2f} ms")
     print(f"      metrics: {describe(cold_result)}")
 
-    print("\n[2/5] Warm run (identical parameters)")
+    print("\n[2/7] Warm run (identical parameters)")
     warm_result, warm_ms, warm_hits = run_once(runner)
     speedup = cold_ms / warm_ms if warm_ms > 0 else 0.0
     print(f"      cache hits: {len(warm_hits)}  elapsed: {warm_ms:.2f} ms  speedup: {speedup:.1f}x")
     print(f"      metrics: {describe(warm_result)}  (quality gates always execute)")
 
-    print("\n[3/5] Partial invalidation (short_window 10 -> 15)")
+    print("\n[3/7] Partial invalidation (short_window 10 -> 15)")
     _, partial_ms, partial_hits = run_once(runner, short_window=15)
     print(f"      cache hits: {sorted(partial_hits)}  elapsed: {partial_ms:.2f} ms")
 
-    print("\n[4/5] Backfill three partitions")
-    for day in ("2024-01-01", "2024-01-02", "2024-01-03"):
+    print("\n[4/7] Backfill three partitions")
+    for day in ("2024-02-01", "2024-02-02", "2024-02-03"):
         key = Partition(business_date=day, ticker="BTC-USD").key()
         result, elapsed_ms, hits = run_once(runner, partition_key=key)
         print(f"      {key}: hits={len(hits)} elapsed={elapsed_ms:.2f} ms {describe(result)}")
@@ -88,11 +88,30 @@ def main() -> int:
     manifest = ARTIFACT_DIR / "lineage.json"
     manifest.write_text(json.dumps(lineage, indent=2) + "\n")
 
-    print("\n[5/5] Quality gate failure (min_trades=100)")
+    print("\n[5/7] Retry and timeout policies")
+    attempt_file = ARTIFACT_DIR / "attempts.txt"
+    attempt_file.unlink(missing_ok=True)
+    run_once(runner, retry_demo=True, attempt_file=str(attempt_file))
+    print(f"      flaky task succeeded after {attempt_file.read_text()} attempts (retries=3)")
+    try:
+        run_once(runner, timeout_demo=True)
+    except TaskTimeoutError as exc:
+        print(f"      TaskTimeoutError: {exc}")
+
+    print("\n[6/7] Quality gate failure (min_trades=100)")
     try:
         run_once(runner, min_trades=100)
     except QualityGateError as exc:
         print(f"      QualityGateError: {exc}")
+
+    print("\n[7/7] SLA check")
+    for sla in (1.0, 0.0001):
+        spec, nodes, _ = btc_research_pipeline.trace(path=str(DATA_PATH), sla_seconds=sla)
+        started = time.perf_counter()
+        runner.execute(spec, nodes)
+        elapsed_ms = (time.perf_counter() - started) * 1000
+        verdict = "PASS" if elapsed_ms / 1000 <= sla else "BREACH"
+        print(f"      target={sla * 1000:.2f} ms elapsed={elapsed_ms:.2f} ms -> {verdict}")
 
     print("\nMerkle lineage")
     for task in lineage["tasks"]:
