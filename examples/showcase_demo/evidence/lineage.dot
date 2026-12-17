@@ -1,0 +1,22 @@
+digraph btc_research_demo {
+  rankdir=LR;
+  node [shape=box];
+  "ingest_ohlcv" [label="ingest_ohlcv\n132a7ce6c16b"];
+  "clean_ohlcv" [label="clean_ohlcv\n2e69a1e86c4f"];
+  "select_window" [label="select_window\n95d48ace4b13"];
+  "validate_quality" [label="validate_quality\naaac7772ebf7"];
+  "summarize_quality" [label="summarize_quality\n3c397ec75ea2"];
+  "compute_features" [label="compute_features\n6ffc7ce4820e"];
+  "run_backtest" [label="run_backtest\nf7d77c8294b5"];
+  "validate_backtest" [label="validate_backtest\n88ace84a5ad3"];
+  "write_partition_artifact" [label="write_partition_artifact\n26840f13d344"];
+  "ingest_ohlcv" -> "clean_ohlcv";
+  "clean_ohlcv" -> "select_window";
+  "select_window" -> "validate_quality";
+  "validate_quality" -> "summarize_quality";
+  "validate_quality" -> "compute_features";
+  "compute_features" -> "run_backtest";
+  "run_backtest" -> "validate_backtest";
+  "validate_backtest" -> "write_partition_artifact";
+  "summarize_quality" -> "write_partition_artifact";
+}

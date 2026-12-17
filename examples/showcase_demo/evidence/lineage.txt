@@ -1,0 +1,10 @@
+Merkle lineage
+  ingest_ohlcv             132a7ce6c16b
+  clean_ohlcv              2e69a1e86c4f <- ingest_ohlcv
+  select_window            95d48ace4b13 <- clean_ohlcv
+  validate_quality         aaac7772ebf7 <- select_window
+  summarize_quality        3c397ec75ea2 <- validate_quality
+  compute_features         6ffc7ce4820e <- validate_quality
+  run_backtest             f7d77c8294b5 <- compute_features
+  validate_backtest        88ace84a5ad3 <- run_backtest
+  write_partition_artifact 26840f13d344 <- validate_backtest, summarize_quality

@@ -1,0 +1,68 @@
+{
+  "workflow": "btc_research_demo",
+  "partition_key": null,
+  "tasks": [
+    {
+      "task_id": "ingest_ohlcv",
+      "dependencies": [],
+      "merkle_hash": "132a7ce6c16b05565abba62b79919f17987208ae6d168b5c1eacb79ab50ec626"
+    },
+    {
+      "task_id": "clean_ohlcv",
+      "dependencies": [
+        "ingest_ohlcv"
+      ],
+      "merkle_hash": "2e69a1e86c4f83316d2075caaa58040676e116d83393b3dd95098d8999157513"
+    },
+    {
+      "task_id": "select_window",
+      "dependencies": [
+        "clean_ohlcv"
+      ],
+      "merkle_hash": "95d48ace4b13da811c9260183c4d923f59296b03d2475cc5875d9a03060749ef"
+    },
+    {
+      "task_id": "validate_quality",
+      "dependencies": [
+        "select_window"
+      ],
+      "merkle_hash": "aaac7772ebf77e441d69d10476bdc57088fa97789395d14c49bf1b135deea5de"
+    },
+    {
+      "task_id": "summarize_quality",
+      "dependencies": [
+        "validate_quality"
+      ],
+      "merkle_hash": "3c397ec75ea2caf3224bb6bb61793f2a9aa5940da1d3215d5b84a7eff9948171"
+    },
+    {
+      "task_id": "compute_features",
+      "dependencies": [
+        "validate_quality"
+      ],
+      "merkle_hash": "6ffc7ce4820e68d905a171a54dd4e2a28e1bee5389ddf89114327d9cd0be437a"
+    },
+    {
+      "task_id": "run_backtest",
+      "dependencies": [
+        "compute_features"
+      ],
+      "merkle_hash": "f7d77c8294b52a0982bc3c8ef843a623cdccf0b6ef8553f29c14891e659f9100"
+    },
+    {
+      "task_id": "validate_backtest",
+      "dependencies": [
+        "run_backtest"
+      ],
+      "merkle_hash": "88ace84a5ad3209f757f52bebd22f1a9e5c29b9e1c52d9d9c0ea5c1e22676665"
+    },
+    {
+      "task_id": "write_partition_artifact",
+      "dependencies": [
+        "validate_backtest",
+        "summarize_quality"
+      ],
+      "merkle_hash": "26840f13d3440c2c53429f8f000f16e373cb827fe562183149af37f8e79c8c03"
+    }
+  ]
+}

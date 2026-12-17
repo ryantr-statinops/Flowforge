@@ -1,12 +1,13 @@
 """Five-minute showcase demo for the Flowforge local runner.
 
-Runs the BTC-USD research pipeline four ways against one LocalRunner:
-cold, warm (full cache hit), partial invalidation, and a failing quality gate.
-It also backfills three partitions and prints the Merkle lineage tree.
+Exercises cold and warm runs, partial invalidation, partition backfill,
+retry and timeout policies, a failing quality gate, SLA checks, and
+Merkle lineage export against one LocalRunner.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import time
 from pathlib import Path
@@ -20,6 +21,7 @@ from pipeline import btc_research_pipeline
 
 DATA_PATH = Path(__file__).resolve().parent / "data" / "btc_usd_daily_2024.csv"
 ARTIFACT_DIR = Path(__file__).resolve().parents[2] / ".demo"
+EVIDENCE_DIR = Path(__file__).resolve().parent / "evidence"
 
 
 def run_once(runner: LocalRunner, **params: Any) -> tuple[dict[str, Any], float, list[str]]:
@@ -45,7 +47,53 @@ def describe(result: dict[str, Any]) -> str:
     )
 
 
+def build_lineage(runner: LocalRunner) -> dict[str, Any]:
+    """Snapshot the Merkle hashes of the last local execution."""
+    spec, _, _ = btc_research_pipeline.trace(path=str(DATA_PATH))
+    return {
+        "workflow": spec.name,
+        "partition_key": spec.metadata.partition_key,
+        "tasks": [
+            {
+                "task_id": task.task_id,
+                "dependencies": task.dependencies,
+                "merkle_hash": runner.last_merkle_hashes.get(task.task_id, ""),
+            }
+            for task in spec.tasks
+        ],
+    }
+
+
+def render_text(lineage: dict[str, Any]) -> str:
+    lines = ["Merkle lineage"]
+    for task in lineage["tasks"]:
+        short_hash = task["merkle_hash"][:12] or "(not executed)"
+        deps = f" <- {', '.join(task['dependencies'])}" if task["dependencies"] else ""
+        lines.append(f"  {task['task_id']:<24} {short_hash}{deps}")
+    return "\n".join(lines)
+
+
+def render_dot(lineage: dict[str, Any]) -> str:
+    lines = [f"digraph {lineage['workflow']} {{", "  rankdir=LR;", "  node [shape=box];"]
+    for task in lineage["tasks"]:
+        short_hash = task["merkle_hash"][:12] or "not-executed"
+        lines.append(f'  "{task["task_id"]}" [label="{task["task_id"]}\\n{short_hash}"];')
+    for task in lineage["tasks"]:
+        for dependency in task["dependencies"]:
+            lines.append(f'  "{dependency}" -> "{task["task_id"]}";')
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Run the Flowforge showcase demo.")
+    parser.add_argument(
+        "--write-evidence",
+        action="store_true",
+        help="Write lineage evidence files under examples/showcase_demo/evidence.",
+    )
+    args = parser.parse_args()
+
     runner = LocalRunner(enable_cache=True)
     print("Flowforge showcase demo: BTC-USD daily research pipeline")
     print(f"dataset: {DATA_PATH.relative_to(DATA_PATH.parents[3])}")
@@ -71,22 +119,15 @@ def main() -> int:
         result, elapsed_ms, hits = run_once(runner, partition_key=key)
         print(f"      {key}: hits={len(hits)} elapsed={elapsed_ms:.2f} ms {describe(result)}")
 
-    spec, _, _ = btc_research_pipeline.trace(path=str(DATA_PATH))
-    lineage = {
-        "workflow": spec.name,
-        "partition_key": spec.metadata.partition_key,
-        "tasks": [
-            {
-                "task_id": task.task_id,
-                "dependencies": task.dependencies,
-                "merkle_hash": runner.last_merkle_hashes.get(task.task_id, ""),
-            }
-            for task in spec.tasks
-        ],
-    }
+    lineage = build_lineage(runner)
     ARTIFACT_DIR.mkdir(exist_ok=True)
     manifest = ARTIFACT_DIR / "lineage.json"
     manifest.write_text(json.dumps(lineage, indent=2) + "\n")
+    if args.write_evidence:
+        EVIDENCE_DIR.mkdir(exist_ok=True)
+        (EVIDENCE_DIR / "lineage.json").write_text(json.dumps(lineage, indent=2) + "\n")
+        (EVIDENCE_DIR / "lineage.dot").write_text(render_dot(lineage))
+        (EVIDENCE_DIR / "lineage.txt").write_text(render_text(lineage) + "\n")
 
     print("\n[5/7] Retry and timeout policies")
     attempt_file = ARTIFACT_DIR / "attempts.txt"
@@ -113,11 +154,7 @@ def main() -> int:
         verdict = "PASS" if elapsed_ms / 1000 <= sla else "BREACH"
         print(f"      target={sla * 1000:.2f} ms elapsed={elapsed_ms:.2f} ms -> {verdict}")
 
-    print("\nMerkle lineage")
-    for task in lineage["tasks"]:
-        short_hash = task["merkle_hash"][:12] or "(not executed)"
-        deps = f" <- {', '.join(task['dependencies'])}" if task["dependencies"] else ""
-        print(f"      {task['task_id']:<20} {short_hash}{deps}")
+    print("\n" + render_text(lineage))
     print(f"\nlineage manifest: {manifest}")
     return 0
 
