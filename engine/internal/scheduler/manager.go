@@ -1102,9 +1102,6 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 	recovered := 0
 	for i := range workflows {
 		rec := &workflows[i]
-		if rec.Status != "" && rec.Status != "RUNNING" {
-			continue
-		}
 		var sub WorkflowSubmission
 		if err := json.Unmarshal([]byte(rec.RawSpecJSON), &sub); err != nil {
 			slog.Error("unmarshal workflow during recovery",
@@ -1198,7 +1195,7 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 		if run.status == "" {
 			run.status = "RUNNING"
 		}
-		if state.IsDone() {
+		if state.IsDone() && (rec.Status == "" || rec.Status == "RUNNING") {
 			if state.HasFailures() {
 				run.status = "FAILED"
 			} else {
@@ -1209,18 +1206,20 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 				run.finishedAt = &now
 			}
 		}
-		if run.status != "RUNNING" {
-			continue
-		}
-
 		m.mu.Lock()
 		if _, exists := m.runs[sub.WorkflowID]; !exists {
 			m.runs[sub.WorkflowID] = run
-			if m.activeIDs == nil {
-				m.activeIDs = make(map[string]struct{})
+			if run.status == "RUNNING" {
+				if m.activeIDs == nil {
+					m.activeIDs = make(map[string]struct{})
+				}
+				m.activeIDs[sub.WorkflowID] = struct{}{}
+				recovered++
+			} else {
+				// Terminal runs stay queryable after restart but are never
+				// re-activated or dispatched again.
+				m.markFinishedLocked(sub.WorkflowID)
 			}
-			m.activeIDs[sub.WorkflowID] = struct{}{}
-			recovered++
 		}
 		m.mu.Unlock()
 	}

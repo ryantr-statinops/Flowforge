@@ -101,3 +101,68 @@ func TestManagerCrashRecoveryFromWAL(t *testing.T) {
 		t.Fatalf("expected COMPLETED after recovery, got %+v (ok=%v)", snap, ok)
 	}
 }
+
+func TestManagerRecoverKeepsTerminalWorkflowsNonActive(t *testing.T) {
+	walPath := filepath.Join(t.TempDir(), "test-terminal.wal.jsonl")
+	repo1, err := storage.NewFileWALStore(walPath)
+	if err != nil {
+		t.Fatalf("open wal 1: %v", err)
+	}
+	reg1 := NewRegistry(15 * time.Second)
+	mgr1 := NewManager(reg1, nil, nil)
+	mgr1.SetRepository(repo1)
+	assigned1 := make(chan TaskAssignment, 4)
+	reg1.Register(&WorkerSession{
+		WorkerID:       "w1",
+		TotalCPUCores:  4,
+		TotalMemoryMB:  4096,
+		PushAssignment: func(a TaskAssignment) error { assigned1 <- a; return nil },
+	})
+	ctx := context.Background()
+	wfID, err := mgr1.SubmitWorkflow(ctx, &WorkflowSubmission{
+		WorkflowID: "wf_terminal_recover",
+		Name:       "terminal_recovery",
+		Version:    "1.0.0",
+		Tasks:      []TaskSubmission{{TaskID: "only", Entrypoint: "m:only", Params: json.RawMessage(`{}`)}},
+	})
+	if err != nil {
+		t.Fatalf("submit error: %v", err)
+	}
+	if dispatched := mgr1.DispatchReady(ctx); dispatched != 1 {
+		t.Fatalf("expected 1 dispatch, got %d", dispatched)
+	}
+	first := <-assigned1
+	if err := mgr1.HandleTaskReport(ctx, &TaskReport{
+		LeaseID: first.LeaseID,
+		TaskID:  "only",
+		Status:  "SUCCESS",
+	}); err != nil {
+		t.Fatalf("report error: %v", err)
+	}
+
+	repo2, err := storage.NewFileWALStore(walPath)
+	if err != nil {
+		t.Fatalf("open wal 2: %v", err)
+	}
+	reg2 := NewRegistry(15 * time.Second)
+	mgr2 := NewManager(reg2, nil, nil)
+	mgr2.SetRepository(repo2)
+
+	recovered, err := mgr2.Recover(ctx)
+	if err != nil {
+		t.Fatalf("recover error: %v", err)
+	}
+	if recovered != 0 {
+		t.Fatalf("expected 0 active recovered workflows, got %d", recovered)
+	}
+	snap, ok := mgr2.GetWorkflow(wfID)
+	if !ok {
+		t.Fatal("expected terminal workflow to remain queryable after recovery")
+	}
+	if snap.Status != "COMPLETED" || len(snap.Tasks) != 1 || snap.Tasks[0].Status != "COMPLETED" {
+		t.Fatalf("expected terminal COMPLETED snapshot, got %+v", snap)
+	}
+	if dispatched := mgr2.DispatchReady(ctx); dispatched != 0 {
+		t.Fatalf("terminal workflow must not dispatch again, got %d dispatches", dispatched)
+	}
+}
