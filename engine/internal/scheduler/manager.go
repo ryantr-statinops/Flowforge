@@ -285,8 +285,13 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 	return dispatched
 }
 
-func (m *Manager) requeuePoppedNode(_ *workflowRun, _ graph.NodeID) error {
-	// Placeholder handled cleanly by worker-pull or capacity check; see HandleTaskReport.
+func (m *Manager) requeuePoppedNode(run *workflowRun, nodeID graph.NodeID) error {
+	if run == nil || run.state == nil {
+		return fmt.Errorf("requeue node %d: %w", nodeID, graph.ErrInvalidNodeID)
+	}
+	if err := run.state.Requeue(nodeID); err != nil {
+		return fmt.Errorf("requeue popped node %d: %w", nodeID, err)
+	}
 	return nil
 }
 
