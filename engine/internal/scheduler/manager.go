@@ -30,8 +30,8 @@ var (
 )
 
 type taskRuntime struct {
-	spec     TaskSubmission
 	errMsg   string
+	spec     TaskSubmission
 	attempts int
 	mu       sync.Mutex
 }

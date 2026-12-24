@@ -11,11 +11,11 @@ import (
 type Lease struct {
 	GrantedAt    time.Time
 	ExpiresAt    time.Time
-	MemoryCostMB int64
 	LeaseID      string
 	WorkflowID   string
 	WorkerID     string
 	TaskID       string
+	MemoryCostMB int64
 	NodeID       graph.NodeID
 	CPUCost      int32
 	TimedOut     bool
