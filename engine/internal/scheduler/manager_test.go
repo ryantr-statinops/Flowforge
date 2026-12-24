@@ -263,3 +263,65 @@ func TestManagerRequeuesTaskWhenAssignmentPushFails(t *testing.T) {
 		t.Fatalf("expected COMPLETED workflow, got %+v (ok=%v)", snap, ok)
 	}
 }
+
+func TestManagerFailedDispatchDoesNotStrandGPUOnlyTask(t *testing.T) {
+	reg := NewRegistry(15 * time.Second)
+	mgr := NewManager(reg, nil, nil)
+	reg.Register(&WorkerSession{
+		WorkerID:       "w-cpu-only",
+		TotalCPUCores:  4,
+		TotalMemoryMB:  4096,
+		GPUAvailable:   false,
+		PushAssignment: func(TaskAssignment) error { return nil },
+	})
+
+	ctx := context.Background()
+	wfID, err := mgr.SubmitWorkflow(ctx, &WorkflowSubmission{
+		WorkflowID: "wf_requeue_gpu",
+		Name:       "requeue_gpu",
+		Version:    "1.0.0",
+		Tasks: []TaskSubmission{
+			{
+				TaskID:     "t1",
+				Entrypoint: "m:t1",
+				Resources:  ResourceSpec{CPUCores: 1, MemoryMB: 64, GPURequired: true},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("submit error: %v", err)
+	}
+
+	if dispatched := mgr.DispatchReady(ctx); dispatched != 0 {
+		t.Fatalf("expected no dispatch without a GPU worker, got %d", dispatched)
+	}
+	snap, ok := mgr.GetWorkflow(wfID)
+	if !ok || len(snap.Tasks) != 1 || snap.Tasks[0].Status != "READY" {
+		t.Fatalf("expected GPU-only task to remain READY, got %+v (ok=%v)", snap, ok)
+	}
+
+	assigned := make(chan TaskAssignment, 1)
+	reg.Register(&WorkerSession{
+		WorkerID:       "w-gpu",
+		TotalCPUCores:  4,
+		TotalMemoryMB:  4096,
+		GPUAvailable:   true,
+		PushAssignment: func(a TaskAssignment) error { assigned <- a; return nil },
+	})
+	if dispatched := mgr.DispatchReady(ctx); dispatched != 1 {
+		t.Fatalf("expected dispatch after registering a GPU worker, got %d", dispatched)
+	}
+	assignment := <-assigned
+	if err := mgr.HandleTaskReport(ctx, &TaskReport{
+		LeaseID: assignment.LeaseID,
+		TaskID:  "t1",
+		Status:  "SUCCESS",
+	}); err != nil {
+		t.Fatalf("handle success report error: %v", err)
+	}
+
+	snap, ok = mgr.GetWorkflow(wfID)
+	if !ok || snap.Status != "COMPLETED" {
+		t.Fatalf("expected COMPLETED workflow, got %+v (ok=%v)", snap, ok)
+	}
+}
