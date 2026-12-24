@@ -1087,16 +1087,20 @@ func TestManagerConcurrentCancelAndReport(t *testing.T) {
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		_ = mgr.HandleTaskReport(ctx, &TaskReport{
+		if err := mgr.HandleTaskReport(ctx, &TaskReport{
 			LeaseID:  assignment.LeaseID,
 			WorkerID: "w1",
 			TaskID:   "t1",
 			Status:   "SUCCESS",
-		})
+		}); err != nil {
+			t.Errorf("concurrent report error: %v", err)
+		}
 	}()
 	go func() {
 		defer wg.Done()
-		_ = mgr.CancelWorkflow(ctx, wfID)
+		if err := mgr.CancelWorkflow(ctx, wfID); err != nil {
+			t.Errorf("concurrent cancel error: %v", err)
+		}
 	}()
 	wg.Wait()
 
