@@ -28,7 +28,14 @@ func run() int {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	cfg := config.LoadFromEnv()
 
-	auth := extensions.TokenAuthProvider{ExpectedToken: cfg.AuthToken}
+	if cfg.AuthToken == "" && !cfg.AllowUnauthenticatedLocal {
+		logger.Error("FLOWFORGE_AUTH_TOKEN is required; set FLOWFORGE_ALLOW_UNAUTHENTICATED_LOCAL=1 only for trusted local development")
+		return 1
+	}
+	auth := extensions.TokenAuthProvider{
+		ExpectedToken:        cfg.AuthToken,
+		AllowUnauthenticated: cfg.AllowUnauthenticatedLocal,
+	}
 	audit := extensions.JSONAuditLogger{Logger: logger}
 	registry := scheduler.NewRegistry(cfg.LeaseTTL)
 	merkleCache := cache.NewMerkleCache()
