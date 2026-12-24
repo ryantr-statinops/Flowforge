@@ -466,3 +466,280 @@ func TestManagerIgnoresDuplicateAndLateTaskReports(t *testing.T) {
 		t.Fatalf("unexpected snapshot after duplicate reports: %+v (ok=%v)", snap, ok)
 	}
 }
+
+func receiveAssignment(t *testing.T, assigned <-chan TaskAssignment) TaskAssignment {
+	t.Helper()
+	select {
+	case assignment := <-assigned:
+		return assignment
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for task assignment")
+		return TaskAssignment{}
+	}
+}
+
+func TestRetryBackoffIsBounded(t *testing.T) {
+	policy := RetryPolicy{MaxAttempts: 5, BackoffInitialMs: 100, BackoffMultiplier: 2}
+	cases := []struct {
+		attempts int
+		want     time.Duration
+	}{
+		{attempts: 1, want: 100 * time.Millisecond},
+		{attempts: 2, want: 200 * time.Millisecond},
+		{attempts: 3, want: 400 * time.Millisecond},
+		{attempts: 10, want: 30 * time.Second},
+	}
+	for _, tc := range cases {
+		if got := retryBackoff(policy, tc.attempts); got != tc.want {
+			t.Fatalf("attempts=%d: expected %s, got %s", tc.attempts, tc.want, got)
+		}
+	}
+}
+
+func TestManagerRetriesFailedTaskUntilSuccess(t *testing.T) {
+	reg := NewRegistry(15 * time.Second)
+	mgr := NewManager(reg, nil, nil)
+	assigned := make(chan TaskAssignment, 4)
+	reg.Register(&WorkerSession{
+		WorkerID:       "w1",
+		TotalCPUCores:  4,
+		TotalMemoryMB:  4096,
+		PushAssignment: func(a TaskAssignment) error { assigned <- a; return nil },
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go mgr.RunLoop(ctx)
+
+	wfID, err := mgr.SubmitWorkflow(ctx, &WorkflowSubmission{
+		WorkflowID:       "wf_retry_success",
+		Name:             "retry_success",
+		Version:          "1.0.0",
+		ConcurrencyLimit: 1,
+		Tasks: []TaskSubmission{
+			{
+				TaskID:      "t1",
+				Entrypoint:  "m:t1",
+				Resources:   ResourceSpec{CPUCores: 1, MemoryMB: 64},
+				RetryPolicy: RetryPolicy{MaxAttempts: 3, BackoffInitialMs: 1, BackoffMultiplier: 1},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("submit error: %v", err)
+	}
+
+	for attempt := 1; attempt <= 2; attempt++ {
+		assignment := receiveAssignment(t, assigned)
+		if err := mgr.HandleTaskReport(ctx, &TaskReport{
+			LeaseID:      assignment.LeaseID,
+			WorkerID:     "w1",
+			TaskID:       "t1",
+			Status:       "FAILED",
+			ErrorMessage: "transient failure",
+		}); err != nil {
+			t.Fatalf("attempt %d failure report error: %v", attempt, err)
+		}
+	}
+
+	assignment := receiveAssignment(t, assigned)
+	if err := mgr.HandleTaskReport(ctx, &TaskReport{
+		LeaseID:  assignment.LeaseID,
+		WorkerID: "w1",
+		TaskID:   "t1",
+		Status:   "SUCCESS",
+	}); err != nil {
+		t.Fatalf("success report error: %v", err)
+	}
+
+	snap, ok := mgr.GetWorkflow(wfID)
+	if !ok || snap.Status != "COMPLETED" || snap.Tasks[0].Attempts != 3 {
+		t.Fatalf("expected completed workflow after 3 attempts, got %+v (ok=%v)", snap, ok)
+	}
+}
+
+func TestManagerDoesNotRetryQualityGate(t *testing.T) {
+	ctx := context.Background()
+	reg2 := NewRegistry(15 * time.Second)
+	mgr2 := NewManager(reg2, nil, nil)
+	assigned2 := make(chan TaskAssignment, 1)
+	reg2.Register(&WorkerSession{
+		WorkerID:       "w1",
+		TotalCPUCores:  4,
+		TotalMemoryMB:  4096,
+		PushAssignment: func(a TaskAssignment) error { assigned2 <- a; return nil },
+	})
+	gateWF, err := mgr2.SubmitWorkflow(ctx, &WorkflowSubmission{
+		WorkflowID: "wf_gate_no_retry_2",
+		Name:       "gate_no_retry",
+		Version:    "1.0.0",
+		Tasks: []TaskSubmission{
+			{
+				TaskID:        "gate",
+				Entrypoint:    "m:gate",
+				IsQualityGate: true,
+				RetryPolicy:   RetryPolicy{MaxAttempts: 3, BackoffInitialMs: 1, BackoffMultiplier: 1},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("submit gate workflow error: %v", err)
+	}
+	if dispatched := mgr2.DispatchReady(ctx); dispatched != 1 {
+		t.Fatalf("expected gate dispatch, got %d", dispatched)
+	}
+	gateAssignment := <-assigned2
+	if err := mgr2.HandleTaskReport(ctx, &TaskReport{
+		LeaseID:      gateAssignment.LeaseID,
+		WorkerID:     "w1",
+		TaskID:       "gate",
+		Status:       "FAILED",
+		ErrorMessage: "gate failed",
+	}); err != nil {
+		t.Fatalf("gate failure report error: %v", err)
+	}
+	snap, ok := mgr2.GetWorkflow(gateWF)
+	if !ok || snap.Status != "FAILED" || snap.Tasks[0].Status != "FAILED" || snap.Tasks[0].Attempts != 1 {
+		t.Fatalf("expected one-attempt failed gate, got %+v (ok=%v)", snap, ok)
+	}
+}
+
+func TestManagerTaskTimeoutExpiresLease(t *testing.T) {
+	reg := NewRegistry(15 * time.Second)
+	mgr := NewManager(reg, nil, nil)
+	session := &WorkerSession{
+		WorkerID:       "w1",
+		TotalCPUCores:  4,
+		TotalMemoryMB:  4096,
+		PushAssignment: func(TaskAssignment) error { return nil },
+	}
+	reg.Register(session)
+	ctx := context.Background()
+	wfID, err := mgr.SubmitWorkflow(ctx, &WorkflowSubmission{
+		WorkflowID: "wf_task_timeout",
+		Name:       "task_timeout",
+		Version:    "1.0.0",
+		Tasks: []TaskSubmission{
+			{
+				TaskID:         "t1",
+				Entrypoint:     "m:t1",
+				Resources:      ResourceSpec{CPUCores: 1, MemoryMB: 64},
+				TimeoutSeconds: 1,
+				RetryPolicy:    RetryPolicy{MaxAttempts: 1},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("submit error: %v", err)
+	}
+	if dispatched := mgr.DispatchReady(ctx); dispatched != 1 {
+		t.Fatalf("expected dispatch, got %d", dispatched)
+	}
+
+	mgr.handleExpiredLeases(ctx, time.Now().Add(2*time.Second))
+
+	snap, ok := mgr.GetWorkflow(wfID)
+	if !ok || snap.Status != "FAILED" || snap.Tasks[0].Status != "FAILED" || snap.Tasks[0].ErrorMessage != "task timed out" {
+		t.Fatalf("expected timed-out failed task, got %+v (ok=%v)", snap, ok)
+	}
+	if session.AvailableCPU != 4 || session.AvailableMemMB != 4096 || session.ActiveLeaseCount != 0 {
+		t.Fatalf("expected capacity restored after timeout, got %+v", session)
+	}
+}
+
+func TestManagerEnforcesWorkflowConcurrencyLimit(t *testing.T) {
+	reg := NewRegistry(15 * time.Second)
+	mgr := NewManager(reg, nil, nil)
+	assigned := make(chan TaskAssignment, 4)
+	reg.Register(&WorkerSession{
+		WorkerID:       "w1",
+		TotalCPUCores:  8,
+		TotalMemoryMB:  8192,
+		PushAssignment: func(a TaskAssignment) error { assigned <- a; return nil },
+	})
+	ctx := context.Background()
+	wfID, err := mgr.SubmitWorkflow(ctx, &WorkflowSubmission{
+		WorkflowID:       "wf_concurrency_limit",
+		Name:             "concurrency_limit",
+		Version:          "1.0.0",
+		ConcurrencyLimit: 1,
+		Tasks: []TaskSubmission{
+			{TaskID: "t1", Entrypoint: "m:t1", Resources: ResourceSpec{CPUCores: 1, MemoryMB: 64}},
+			{TaskID: "t2", Entrypoint: "m:t2", Resources: ResourceSpec{CPUCores: 1, MemoryMB: 64}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("submit error: %v", err)
+	}
+	if dispatched := mgr.DispatchReady(ctx); dispatched != 1 {
+		t.Fatalf("expected exactly one dispatch under the limit, got %d", dispatched)
+	}
+	first := <-assigned
+	if err := mgr.HandleTaskReport(ctx, &TaskReport{
+		LeaseID:  first.LeaseID,
+		WorkerID: "w1",
+		TaskID:   first.TaskID,
+		Status:   "SUCCESS",
+	}); err != nil {
+		t.Fatalf("first report error: %v", err)
+	}
+	if dispatched := mgr.DispatchReady(ctx); dispatched != 1 {
+		t.Fatalf("expected second dispatch after first completes, got %d", dispatched)
+	}
+	second := <-assigned
+	if second.TaskID == first.TaskID {
+		t.Fatalf("expected the other task to dispatch second, got %+v after %+v", second, first)
+	}
+	if err := mgr.HandleTaskReport(ctx, &TaskReport{
+		LeaseID:  second.LeaseID,
+		WorkerID: "w1",
+		TaskID:   second.TaskID,
+		Status:   "SUCCESS",
+	}); err != nil {
+		t.Fatalf("second report error: %v", err)
+	}
+	snap, ok := mgr.GetWorkflow(wfID)
+	if !ok || snap.Status != "COMPLETED" {
+		t.Fatalf("expected COMPLETED workflow, got %+v (ok=%v)", snap, ok)
+	}
+}
+
+func TestSubmitWorkflowValidatesAndDoesNotMutateCaller(t *testing.T) {
+	mgr := NewManager(NewRegistry(15*time.Second), nil, nil)
+	ctx := context.Background()
+
+	invalid := &WorkflowSubmission{
+		WorkflowID: "wf_invalid",
+		Name:       "invalid",
+		Version:    "1.0.0",
+		Tasks: []TaskSubmission{
+			{
+				TaskID:           "t1",
+				Entrypoint:       "m:t1",
+				Dependencies:     []string{"missing"},
+				DependencyInputs: map[string]string{"value": "other"},
+			},
+		},
+	}
+	if _, err := mgr.SubmitWorkflow(ctx, invalid); !errors.Is(err, ErrInvalidWorkflowSubmission) {
+		t.Fatalf("expected invalid submission error, got %v", err)
+	}
+
+	original := &WorkflowSubmission{
+		Name:    "clone_test",
+		Version: "1.0.0",
+		Tasks: []TaskSubmission{
+			{TaskID: "t1", Entrypoint: "m:t1", RetryPolicy: RetryPolicy{}},
+		},
+	}
+	wfID, err := mgr.SubmitWorkflow(ctx, original)
+	if err != nil {
+		t.Fatalf("submit clone test error: %v", err)
+	}
+	if wfID == "" {
+		t.Fatal("expected generated workflow ID")
+	}
+	if original.WorkflowID != "" || original.Tasks[0].RetryPolicy.MaxAttempts != 0 {
+		t.Fatalf("caller submission was mutated: %+v", original)
+	}
+}
