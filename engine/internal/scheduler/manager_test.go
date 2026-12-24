@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -966,5 +967,141 @@ func TestManagerBoundsFinishedWorkflowSnapshots(t *testing.T) {
 		if _, ok := mgr.GetWorkflow(wfID); !ok {
 			t.Fatalf("expected finished snapshot %s to be retained", wfID)
 		}
+	}
+}
+
+func TestManagerConcurrentDispatchReportsAndReads(t *testing.T) {
+	reg := NewRegistry(15 * time.Second)
+	mgr := NewManager(reg, nil, nil)
+	assigned := make(chan TaskAssignment, 128)
+	reg.Register(&WorkerSession{
+		WorkerID:       "w1",
+		TotalCPUCores:  128,
+		TotalMemoryMB:  8192,
+		PushAssignment: func(a TaskAssignment) error { assigned <- a; return nil },
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go mgr.RunLoop(ctx)
+
+	const taskCount = 20
+	tasks := make([]TaskSubmission, taskCount)
+	for i := range tasks {
+		tasks[i] = TaskSubmission{
+			TaskID:     "task_" + string(rune('a'+i)),
+			Entrypoint: "m:task",
+			Resources:  ResourceSpec{CPUCores: 1, MemoryMB: 64},
+		}
+	}
+	wfID, err := mgr.SubmitWorkflow(ctx, &WorkflowSubmission{
+		WorkflowID: "wf_concurrent_stress",
+		Name:       "concurrent_stress",
+		Version:    "1.0.0",
+		Tasks:      tasks,
+	})
+	if err != nil {
+		t.Fatalf("submit error: %v", err)
+	}
+
+	stopReads := make(chan struct{})
+	var readers sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		readers.Add(1)
+		go func() {
+			defer readers.Done()
+			for {
+				select {
+				case <-stopReads:
+					return
+				default:
+					_, _ = mgr.GetWorkflow(wfID)
+					mgr.TriggerDispatch()
+				}
+			}
+		}()
+	}
+
+	var reporters sync.WaitGroup
+	for received := 0; received < taskCount; received++ {
+		assignment := receiveAssignment(t, assigned)
+		reporters.Add(1)
+		go func(a TaskAssignment) {
+			defer reporters.Done()
+			if err := mgr.HandleTaskReport(ctx, &TaskReport{
+				LeaseID:  a.LeaseID,
+				WorkerID: "w1",
+				TaskID:   a.TaskID,
+				Status:   "SUCCESS",
+			}); err != nil {
+				t.Errorf("report %s error: %v", a.TaskID, err)
+			}
+		}(assignment)
+	}
+	reporters.Wait()
+	close(stopReads)
+	readers.Wait()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		snap, ok := mgr.GetWorkflow(wfID)
+		if ok && snap.Status == "COMPLETED" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("expected COMPLETED workflow, got %+v (ok=%v)", snap, ok)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestManagerConcurrentCancelAndReport(t *testing.T) {
+	reg := NewRegistry(15 * time.Second)
+	mgr := NewManager(reg, nil, nil)
+	assigned := make(chan TaskAssignment, 1)
+	reg.Register(&WorkerSession{
+		WorkerID:       "w1",
+		TotalCPUCores:  4,
+		TotalMemoryMB:  4096,
+		PushAssignment: func(a TaskAssignment) error { assigned <- a; return nil },
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go mgr.RunLoop(ctx)
+
+	wfID, err := mgr.SubmitWorkflow(ctx, &WorkflowSubmission{
+		WorkflowID: "wf_concurrent_cancel",
+		Name:       "concurrent_cancel",
+		Version:    "1.0.0",
+		Tasks: []TaskSubmission{
+			{TaskID: "t1", Entrypoint: "m:t1", Resources: ResourceSpec{CPUCores: 1, MemoryMB: 64}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("submit error: %v", err)
+	}
+	assignment := receiveAssignment(t, assigned)
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		_ = mgr.HandleTaskReport(ctx, &TaskReport{
+			LeaseID:  assignment.LeaseID,
+			WorkerID: "w1",
+			TaskID:   "t1",
+			Status:   "SUCCESS",
+		})
+	}()
+	go func() {
+		defer wg.Done()
+		_ = mgr.CancelWorkflow(ctx, wfID)
+	}()
+	wg.Wait()
+
+	snap, ok := mgr.GetWorkflow(wfID)
+	if !ok || (snap.Status != "COMPLETED" && snap.Status != "CANCELLED") {
+		t.Fatalf("expected a terminal workflow after concurrent report/cancel, got %+v (ok=%v)", snap, ok)
 	}
 }
