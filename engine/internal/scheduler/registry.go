@@ -18,6 +18,7 @@ type Lease struct {
 	TaskID       string
 	NodeID       graph.NodeID
 	CPUCost      int32
+	TimedOut     bool
 }
 
 // WorkerSession represents a connected worker capable of receiving task leases.
@@ -163,7 +164,13 @@ func (r *Registry) AcquireWorker(lease *Lease, req ResourceSpec) (*WorkerSession
 		lease.MemoryCostMB = memCost
 		lease.WorkerID = w.WorkerID
 		lease.GrantedAt = time.Now()
-		lease.ExpiresAt = lease.GrantedAt.Add(r.leaseTTL)
+		expiresAt := lease.GrantedAt.Add(r.leaseTTL)
+		lease.TimedOut = false
+		if !lease.ExpiresAt.IsZero() && lease.ExpiresAt.After(lease.GrantedAt) && lease.ExpiresAt.Before(expiresAt) {
+			expiresAt = lease.ExpiresAt
+			lease.TimedOut = true
+		}
+		lease.ExpiresAt = expiresAt
 		r.leases[lease.LeaseID] = lease
 		return w, true
 	}

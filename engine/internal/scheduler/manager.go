@@ -278,6 +278,9 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 				TaskID:     taskRT.spec.TaskID,
 				NodeID:     nodeID,
 			}
+			if taskRT.spec.TimeoutSeconds > 0 {
+				lease.ExpiresAt = time.Now().Add(time.Duration(taskRT.spec.TimeoutSeconds) * time.Second)
+			}
 
 			worker, acquired := m.registry.AcquireWorker(lease, taskRT.spec.Resources)
 			if !acquired {
@@ -365,13 +368,17 @@ func (m *Manager) handleExpiredLease(ctx context.Context, lease *Lease) error {
 		return fmt.Errorf("handle expired lease: %w", ErrLeaseMismatch)
 	}
 	cp := *lease
+	errorMessage := "worker lease expired"
+	if cp.TimedOut {
+		errorMessage = "task timed out"
+	}
 	report := &TaskReport{
 		LeaseID:      cp.LeaseID,
 		WorkflowID:   cp.WorkflowID,
 		WorkerID:     cp.WorkerID,
 		TaskID:       cp.TaskID,
 		Status:       "FAILED",
-		ErrorMessage: "worker lease expired",
+		ErrorMessage: errorMessage,
 	}
 	return m.handleTaskReport(ctx, report, &cp, true)
 }
