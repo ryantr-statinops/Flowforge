@@ -92,16 +92,16 @@ def _wait_workflow_status(
     return last  # pragma: no cover - pytest.fail raises
 
 
-def _worker_subprocess_env() -> dict[str, str]:
+def _worker_subprocess_env(extra_pythonpath: str = "") -> dict[str, str]:
     env = os.environ.copy()
     env["FLOWFORGE_AUTH_TOKEN"] = ENGINE_TOKEN
     sdk_src = str(REPO_ROOT / "sdk" / "python" / "src")
-    existing = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = sdk_src + (f":{existing}" if existing else "")
+    parts = [p for p in (extra_pythonpath, sdk_src, env.get("PYTHONPATH", "")) if p]
+    env["PYTHONPATH"] = ":".join(parts)
     return env
 
 
-def _start_worker_subprocess(grpc_port: int) -> subprocess.Popen[str]:
+def _start_worker_subprocess(grpc_port: int, extra_pythonpath: str = "") -> subprocess.Popen[str]:
     return subprocess.Popen(
         [
             sys.executable,
@@ -113,7 +113,7 @@ def _start_worker_subprocess(grpc_port: int) -> subprocess.Popen[str]:
             "--cpus",
             "2",
         ],
-        env=_worker_subprocess_env(),
+        env=_worker_subprocess_env(extra_pythonpath),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
@@ -461,3 +461,91 @@ def test_trace_id_propagates_from_submit_to_logs(
             proc.wait(timeout=3.0)
         except subprocess.TimeoutExpired:
             proc.kill()
+
+
+@pytest.mark.skipif(
+    not ENGINE_BIN.exists(), reason="bin/flowforge-engine not built; run make build"
+)
+def test_worker_killed_mid_task_fails_over(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    marker = tmp_path / "kill_started.flag"
+    task_mod = tmp_path / "kill_tasks.py"
+    task_mod.write_text(
+        "\n".join(
+            [
+                "import time",
+                "from pathlib import Path",
+                "from flowforge import task",
+                "",
+                "@task(cache=False, retries=1)",
+                "def long_step(flag_path: str) -> str:",
+                "    p = Path(flag_path)",
+                "    first_run = not p.exists()",
+                "    p.write_text('started', encoding='utf-8')",
+                "    if first_run:",
+                "        time.sleep(10.0)",
+                "    return 'settled'",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    http_port = _free_port()
+    grpc_port = _free_port()
+    proc = _start_engine(tmp_path, http_port, grpc_port)
+    worker_proc: subprocess.Popen[str] | None = None
+    backup: FlowforgeWorker | None = None
+    backup_thread: threading.Thread | None = None
+
+    try:
+        http_url = f"http://127.0.0.1:{http_port}"
+        _wait_engine_healthy(http_url)
+
+        worker_proc = _start_worker_subprocess(grpc_port, extra_pythonpath=str(tmp_path))
+
+        import importlib
+
+        sys.modules.pop("kill_tasks", None)
+        mod = importlib.import_module("kill_tasks")
+
+        @workflow(name="kill_wf")
+        def kill_wf(flag_path: str = str(marker)) -> str:
+            return mod.long_step(flag_path)  # type: ignore[no-any-return]
+
+        cfg = FlowforgeConfig(
+            coordinator_http_url=http_url,
+            coordinator_grpc_addr=f"127.0.0.1:{grpc_port}",
+            auth_token=ENGINE_TOKEN,
+        )
+        with FlowforgeClient(cfg) as client:
+            wf_id = client.submit_workflow(kill_wf.compile(flag_path=str(marker)))["workflow_id"]
+
+            deadline = time.monotonic() + 15.0
+            while time.monotonic() < deadline and not marker.exists():
+                time.sleep(0.05)
+            assert marker.exists(), "killed worker never started the task"
+
+            # Hard-kill the worker process mid-task (SIGKILL, no graceful preemption).
+            worker_proc.kill()
+            worker_proc.wait(timeout=5.0)
+            worker_proc = None
+
+            backup = FlowforgeWorker(
+                coordinator_addr=f"127.0.0.1:{grpc_port}",
+                worker_id="backup",
+                cpu_cores=2,
+                auth_token=ENGINE_TOKEN,
+            )
+            backup_thread = threading.Thread(target=backup.run_forever, daemon=True)
+            backup_thread.start()
+
+            final = _wait_workflow_status(client, wf_id, ("COMPLETED", "FAILED"))
+            assert final["status"] == "COMPLETED", final
+    finally:
+        if worker_proc is not None:
+            _stop_process(worker_proc, kill=True)
+        if backup is not None:
+            backup.stop()
+        if backup_thread is not None:
+            backup_thread.join(timeout=2.0)
+        _stop_process(proc)
