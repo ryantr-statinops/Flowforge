@@ -61,6 +61,16 @@ func NormalizeTraceID(s string) string {
 	return GenerateTraceID()
 }
 
+// traceIDForWorkflow returns the trace ID of a known workflow run, or "".
+func (m *Manager) traceIDForWorkflow(workflowID string) string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if run, ok := m.runs[workflowID]; ok {
+		return run.sub.TraceID
+	}
+	return ""
+}
+
 // WithTraceID returns a context carrying the trace ID.
 func WithTraceID(ctx context.Context, traceID string) context.Context {
 	return context.WithValue(ctx, traceIDContextKey{}, NormalizeTraceID(traceID))
