@@ -185,6 +185,18 @@ func (r *Registry) ReleaseLease(leaseID string) (*Lease, bool) {
 	return lease, true
 }
 
+// LeaseByID returns a copy of an active lease.
+func (r *Registry) LeaseByID(leaseID string) (*Lease, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	lease, ok := r.leases[leaseID]
+	if !ok {
+		return nil, false
+	}
+	cp := *lease
+	return &cp, true
+}
+
 func (r *Registry) restoreLeaseCapacityLocked(lease *Lease) {
 	w, exists := r.workers[lease.WorkerID]
 	if !exists {
