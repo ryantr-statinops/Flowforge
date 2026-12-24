@@ -1065,8 +1065,14 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 	recovered := 0
 	for i := range workflows {
 		rec := &workflows[i]
+		if rec.Status != "" && rec.Status != "RUNNING" {
+			continue
+		}
 		var sub WorkflowSubmission
 		if err := json.Unmarshal([]byte(rec.RawSpecJSON), &sub); err != nil {
+			slog.Error("unmarshal workflow during recovery",
+				"workflow_id", rec.WorkflowID,
+				"err", err)
 			continue
 		}
 		specs := make([]graph.NodeSpec, len(sub.Tasks))
@@ -1081,10 +1087,16 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 		}
 		dag, err := graph.BuildDAG(specs)
 		if err != nil {
+			slog.Error("build workflow DAG during recovery",
+				"workflow_id", rec.WorkflowID,
+				"err", err)
 			continue
 		}
 		state, err := graph.NewExecutionState(dag)
 		if err != nil {
+			slog.Error("build execution state during recovery",
+				"workflow_id", rec.WorkflowID,
+				"err", err)
 			continue
 		}
 
@@ -1145,16 +1157,34 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 			}
 		}
 
+		if run.status == "" {
+			run.status = "RUNNING"
+		}
+		if state.IsDone() {
+			if state.HasFailures() {
+				run.status = "FAILED"
+			} else {
+				run.status = "COMPLETED"
+			}
+			if run.finishedAt == nil {
+				now := time.Now()
+				run.finishedAt = &now
+			}
+		}
+		if run.status != "RUNNING" {
+			continue
+		}
+
 		m.mu.Lock()
-		m.runs[sub.WorkflowID] = run
-		if run.status == "RUNNING" {
+		if _, exists := m.runs[sub.WorkflowID]; !exists {
+			m.runs[sub.WorkflowID] = run
 			if m.activeIDs == nil {
 				m.activeIDs = make(map[string]struct{})
 			}
 			m.activeIDs[sub.WorkflowID] = struct{}{}
+			recovered++
 		}
 		m.mu.Unlock()
-		recovered++
 	}
 
 	if recovered > 0 {
