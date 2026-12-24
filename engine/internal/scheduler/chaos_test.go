@@ -16,9 +16,9 @@ func dispatchOneTask(
 	workflowID string,
 	timeoutSeconds int,
 	maxAttempts int,
-) (string, TaskAssignment, chan TaskAssignment) {
+) (id string, first TaskAssignment, assigned chan TaskAssignment) {
 	t.Helper()
-	assigned := make(chan TaskAssignment, 4)
+	assigned = make(chan TaskAssignment, 4)
 	reg.Register(&WorkerSession{
 		WorkerID:      "w1",
 		TotalCPUCores: 4,

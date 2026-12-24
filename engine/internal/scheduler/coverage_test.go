@@ -74,18 +74,18 @@ func TestRegistryUnregisterReturnsActiveLeases(t *testing.T) {
 
 func TestValidateWorkflowSubmissionBranches(t *testing.T) {
 	cases := []struct {
-		name string
 		sub  *WorkflowSubmission
+		name string
 	}{
-		{"negative concurrency", &WorkflowSubmission{WorkflowID: "wf", ConcurrencyLimit: -1}},
-		{"negative cpu", &WorkflowSubmission{Tasks: []TaskSubmission{{TaskID: "t", Resources: ResourceSpec{CPUCores: -1}}}}},
-		{"negative memory", &WorkflowSubmission{Tasks: []TaskSubmission{{TaskID: "t", Resources: ResourceSpec{MemoryMB: -1}}}}},
-		{"negative backoff", &WorkflowSubmission{Tasks: []TaskSubmission{{TaskID: "t", RetryPolicy: RetryPolicy{BackoffInitialMs: -1}}}}},
-		{"negative timeout", &WorkflowSubmission{Tasks: []TaskSubmission{{TaskID: "t", TimeoutSeconds: -1}}}},
-		{"negative estimated duration", &WorkflowSubmission{Tasks: []TaskSubmission{{TaskID: "t", EstimatedDurationMs: -1}}}},
-		{"bad operator", &WorkflowSubmission{Tasks: []TaskSubmission{{TaskID: "t", Operator: "shell"}}}},
-		{"empty dependency input name", &WorkflowSubmission{Tasks: []TaskSubmission{{TaskID: "t", Dependencies: []string{"d"}, DependencyInputs: map[string]string{"": "d"}}}}},
-		{"unknown dependency input", &WorkflowSubmission{Tasks: []TaskSubmission{{TaskID: "t", Dependencies: []string{"d"}, DependencyInputs: map[string]string{"in": "zzz"}}}}},
+		{sub: &WorkflowSubmission{WorkflowID: "wf", ConcurrencyLimit: -1}, name: "negative concurrency"},
+		{sub: &WorkflowSubmission{Tasks: []TaskSubmission{{TaskID: "t", Resources: ResourceSpec{CPUCores: -1}}}}, name: "negative cpu"},
+		{sub: &WorkflowSubmission{Tasks: []TaskSubmission{{TaskID: "t", Resources: ResourceSpec{MemoryMB: -1}}}}, name: "negative memory"},
+		{sub: &WorkflowSubmission{Tasks: []TaskSubmission{{TaskID: "t", RetryPolicy: RetryPolicy{BackoffInitialMs: -1}}}}, name: "negative backoff"},
+		{sub: &WorkflowSubmission{Tasks: []TaskSubmission{{TaskID: "t", TimeoutSeconds: -1}}}, name: "negative timeout"},
+		{sub: &WorkflowSubmission{Tasks: []TaskSubmission{{TaskID: "t", EstimatedDurationMs: -1}}}, name: "negative estimated duration"},
+		{sub: &WorkflowSubmission{Tasks: []TaskSubmission{{TaskID: "t", Operator: "shell"}}}, name: "bad operator"},
+		{sub: &WorkflowSubmission{Tasks: []TaskSubmission{{TaskID: "t", Dependencies: []string{"d"}, DependencyInputs: map[string]string{"": "d"}}}}, name: "empty dependency input name"},
+		{sub: &WorkflowSubmission{Tasks: []TaskSubmission{{TaskID: "t", Dependencies: []string{"d"}, DependencyInputs: map[string]string{"in": "zzz"}}}}, name: "unknown dependency input"},
 	}
 	for _, tc := range cases {
 		if err := validateWorkflowSubmission(tc.sub); !errors.Is(err, ErrInvalidWorkflowSubmission) {
@@ -155,12 +155,12 @@ func TestHandleTaskReportValidationBranches(t *testing.T) {
 		t.Fatalf("empty lease: expected ErrLeaseNotFound, got %v", err)
 	}
 	mismatches := []struct {
-		name   string
 		report *TaskReport
+		name   string
 	}{
-		{"task mismatch", &TaskReport{LeaseID: first.LeaseID, TaskID: "other", WorkerID: "w1", Status: "SUCCESS"}},
-		{"workflow mismatch", &TaskReport{LeaseID: first.LeaseID, WorkflowID: "wf_other", TaskID: "t1", WorkerID: "w1", Status: "SUCCESS"}},
-		{"worker mismatch", &TaskReport{LeaseID: first.LeaseID, TaskID: "t1", WorkerID: "w_other", Status: "SUCCESS"}},
+		{report: &TaskReport{LeaseID: first.LeaseID, TaskID: "other", WorkerID: "w1", Status: "SUCCESS"}, name: "task mismatch"},
+		{report: &TaskReport{LeaseID: first.LeaseID, WorkflowID: "wf_other", TaskID: "t1", WorkerID: "w1", Status: "SUCCESS"}, name: "workflow mismatch"},
+		{report: &TaskReport{LeaseID: first.LeaseID, TaskID: "t1", WorkerID: "w_other", Status: "SUCCESS"}, name: "worker mismatch"},
 	}
 	for _, tc := range mismatches {
 		if err := mgr.HandleTaskReport(ctx, tc.report); !errors.Is(err, ErrLeaseMismatch) {

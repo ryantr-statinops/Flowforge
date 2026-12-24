@@ -173,11 +173,11 @@ func TestValidateLeaseOwnershipBranches(t *testing.T) {
 		taskID     string
 		wantCode   codes.Code
 	}{
-		{"empty lease", "w-owner", "", "wf-own", "t-own", codes.InvalidArgument},
-		{"unknown lease", "w-owner", "lease-missing", "wf-own", "t-own", codes.PermissionDenied},
-		{"foreign worker", "w-other", "lease-own", "wf-own", "t-own", codes.PermissionDenied},
-		{"workflow mismatch", "w-owner", "lease-own", "wf-other", "t-own", codes.PermissionDenied},
-		{"task mismatch", "w-owner", "lease-own", "wf-own", "t-other", codes.PermissionDenied},
+		{wantCode: codes.InvalidArgument, name: "empty lease", workerID: "w-owner", leaseID: "", workflowID: "wf-own", taskID: "t-own"},
+		{wantCode: codes.PermissionDenied, name: "unknown lease", workerID: "w-owner", leaseID: "lease-missing", workflowID: "wf-own", taskID: "t-own"},
+		{wantCode: codes.PermissionDenied, name: "foreign worker", workerID: "w-other", leaseID: "lease-own", workflowID: "wf-own", taskID: "t-own"},
+		{wantCode: codes.PermissionDenied, name: "workflow mismatch", workerID: "w-owner", leaseID: "lease-own", workflowID: "wf-other", taskID: "t-own"},
+		{wantCode: codes.PermissionDenied, name: "task mismatch", workerID: "w-owner", leaseID: "lease-own", workflowID: "wf-own", taskID: "t-other"},
 	}
 	for _, tc := range cases {
 		if err := server.validateLeaseOwnership(tc.workerID, tc.leaseID, tc.workflowID, tc.taskID); status.Code(err) != tc.wantCode {
