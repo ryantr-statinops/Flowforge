@@ -38,3 +38,23 @@ func TestLoadFromEnvParsesHTTPTimeouts(t *testing.T) {
 			cfg.HTTPReadTimeout, cfg.HTTPWriteTimeout, cfg.HTTPIdleTimeout)
 	}
 }
+
+func TestLoadFromEnvParsesAddressesStorageAndDurations(t *testing.T) {
+	t.Setenv("FLOWFORGE_HTTP_ADDR", "127.0.0.1:18080")
+	t.Setenv("FLOWFORGE_GRPC_ADDR", "127.0.0.1:19090")
+	t.Setenv("FLOWFORGE_DB_DRIVER", "postgres")
+	t.Setenv("FLOWFORGE_DB_DSN", "postgres://example/db")
+	t.Setenv("FLOWFORGE_ARTIFACT_DIR", "/tmp/ff-artifacts")
+	t.Setenv("FLOWFORGE_LEASE_TTL_MS", "2500")
+	t.Setenv("FLOWFORGE_HEARTBEAT_MS", "700")
+	cfg := LoadFromEnv()
+	if cfg.HTTPAddr != "127.0.0.1:18080" || cfg.GRPCAddr != "127.0.0.1:19090" {
+		t.Fatalf("unexpected listen addresses: http=%q grpc=%q", cfg.HTTPAddr, cfg.GRPCAddr)
+	}
+	if cfg.DBDriver != "postgres" || cfg.DBDSN != "postgres://example/db" || cfg.ArtifactDir != "/tmp/ff-artifacts" {
+		t.Fatalf("unexpected storage config: driver=%q dsn=%q dir=%q", cfg.DBDriver, cfg.DBDSN, cfg.ArtifactDir)
+	}
+	if cfg.LeaseTTL.Milliseconds() != 2500 || cfg.HeartbeatInterval.Milliseconds() != 700 {
+		t.Fatalf("unexpected durations: lease=%v heartbeat=%v", cfg.LeaseTTL, cfg.HeartbeatInterval)
+	}
+}
