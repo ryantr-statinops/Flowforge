@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/ryantr-statinops/Flowforge/engine/internal/storage"
 )
 
 func TestManagerSubmitDispatchAndComplete(t *testing.T) {
@@ -741,5 +744,69 @@ func TestSubmitWorkflowValidatesAndDoesNotMutateCaller(t *testing.T) {
 	}
 	if original.WorkflowID != "" || original.Tasks[0].RetryPolicy.MaxAttempts != 0 {
 		t.Fatalf("caller submission was mutated: %+v", original)
+	}
+}
+
+type fakeCacheEvaluator struct {
+	outputs map[string]string
+}
+
+func (f fakeCacheEvaluator) LookupAndMark(
+	_ context.Context,
+	_ string,
+	_ *TaskSubmission,
+	_ map[string]string,
+) (map[string]string, bool) {
+	return f.outputs, true
+}
+
+func (f fakeCacheEvaluator) Record(_ *TaskSubmission, _, _ map[string]string) string {
+	return ""
+}
+
+func TestManagerCheckpointsCacheHitCompletions(t *testing.T) {
+	repo, err := storage.NewFileWALStore(filepath.Join(t.TempDir(), "cache-hit.wal.jsonl"))
+	if err != nil {
+		t.Fatalf("open WAL: %v", err)
+	}
+	reg := NewRegistry(15 * time.Second)
+	reg.Register(&WorkerSession{
+		WorkerID:       "w1",
+		TotalCPUCores:  4,
+		TotalMemoryMB:  4096,
+		PushAssignment: func(TaskAssignment) error { return nil },
+	})
+	mgr := NewManager(reg, nil, fakeCacheEvaluator{outputs: map[string]string{"out": "cached"}})
+	mgr.SetRepository(repo)
+
+	ctx := context.Background()
+	wfID, err := mgr.SubmitWorkflow(ctx, &WorkflowSubmission{
+		WorkflowID: "wf_cache_checkpoint",
+		Name:       "cache_checkpoint",
+		Version:    "1.0.0",
+		Tasks: []TaskSubmission{
+			{
+				TaskID:      "t1",
+				Entrypoint:  "m:t1",
+				CachePolicy: CachePolicy{Enabled: true},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("submit error: %v", err)
+	}
+	mgr.DispatchReady(ctx)
+
+	snap, ok := mgr.GetWorkflow(wfID)
+	if !ok || snap.Status != "COMPLETED" || snap.Tasks[0].Status != "CACHED" {
+		t.Fatalf("expected cached completion, got %+v (ok=%v)", snap, ok)
+	}
+	_, checkpoints, err := repo.LoadAllWorkflows(ctx)
+	if err != nil {
+		t.Fatalf("load checkpoints: %v", err)
+	}
+	cps := checkpoints[wfID]
+	if len(cps) != 1 || cps[0].Status != "CACHED" || cps[0].OutputArtifacts["out"] != "cached" {
+		t.Fatalf("expected CACHED checkpoint, got %+v", cps)
 	}
 }
