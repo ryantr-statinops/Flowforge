@@ -89,6 +89,9 @@ func run() int {
 		Addr:              cfg.HTTPAddr,
 		Handler:           httpAPI.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       cfg.HTTPReadTimeout,
+		WriteTimeout:      cfg.HTTPWriteTimeout,
+		IdleTimeout:       cfg.HTTPIdleTimeout,
 	}
 
 	grpcLis, err := net.Listen("tcp", cfg.GRPCAddr)

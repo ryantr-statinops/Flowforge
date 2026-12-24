@@ -19,6 +19,8 @@ type Metrics struct {
 	TasksDispatched    atomic.Uint64
 }
 
+const maxRequestBodyBytes = 1 << 20
+
 // CacheAdmin exposes Merkle cache inspection and eviction operations.
 type CacheAdmin interface {
 	Stats() (hits, misses uint64)
@@ -81,12 +83,14 @@ func (s *HTTPServer) Handler() http.Handler {
 
 func (s *HTTPServer) withAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if s.auth != nil {
-			token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-			if _, ok := s.auth.Authenticate(token); !ok {
-				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
-				return
-			}
+		if s.auth == nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+			return
+		}
+		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if _, ok := s.auth.Authenticate(token); !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+			return
 		}
 		next(w, r)
 	}
@@ -127,8 +131,14 @@ func (s *HTTPServer) handleSubmitWorkflow(w http.ResponseWriter, r *http.Request
 			return
 		}
 	}()
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
 	var sub scheduler.WorkflowSubmission
 	if err := json.NewDecoder(r.Body).Decode(&sub); err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "request body too large"})
+			return
+		}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json payload"})
 		return
 	}

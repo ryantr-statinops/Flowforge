@@ -12,12 +12,15 @@ type Config struct {
 	HTTPAddr                  string
 	GRPCAddr                  string
 	AuthToken                 string
-	AllowUnauthenticatedLocal bool
 	DBDriver                  string
 	DBDSN                     string
 	ArtifactDir               string
 	LeaseTTL                  time.Duration
 	HeartbeatInterval         time.Duration
+	HTTPReadTimeout           time.Duration
+	HTTPWriteTimeout          time.Duration
+	HTTPIdleTimeout           time.Duration
+	AllowUnauthenticatedLocal bool
 }
 
 // LoadFromEnv constructs Config from environment variables with zero-bloat defaults.
@@ -32,6 +35,9 @@ func LoadFromEnv() Config {
 		ArtifactDir:               envOr("FLOWFORGE_ARTIFACT_DIR", ".flowforge/artifacts"),
 		LeaseTTL:                  time.Duration(envIntOr("FLOWFORGE_LEASE_TTL_MS", 15000)) * time.Millisecond,
 		HeartbeatInterval:         time.Duration(envIntOr("FLOWFORGE_HEARTBEAT_MS", 5000)) * time.Millisecond,
+		HTTPReadTimeout:           time.Duration(envIntOr("FLOWFORGE_HTTP_READ_TIMEOUT_MS", 30000)) * time.Millisecond,
+		HTTPWriteTimeout:          time.Duration(envIntOr("FLOWFORGE_HTTP_WRITE_TIMEOUT_MS", 30000)) * time.Millisecond,
+		HTTPIdleTimeout:           time.Duration(envIntOr("FLOWFORGE_HTTP_IDLE_TIMEOUT_MS", 60000)) * time.Millisecond,
 	}
 }
 
