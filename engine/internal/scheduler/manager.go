@@ -24,9 +24,35 @@ var (
 )
 
 type taskRuntime struct {
-	errMsg   string
 	spec     TaskSubmission
+	errMsg   string
 	attempts int
+	mu       sync.Mutex
+}
+
+func (rt *taskRuntime) incrementAttempts() int {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	rt.attempts++
+	return rt.attempts
+}
+
+func (rt *taskRuntime) recordError(message string) {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	rt.errMsg = message
+}
+
+func (rt *taskRuntime) setAttempts(attempts int) {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	rt.attempts = attempts
+}
+
+func (rt *taskRuntime) snapshot() (int, string) {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.attempts, rt.errMsg
 }
 
 type workflowRun struct {
@@ -253,7 +279,7 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 				break
 			}
 
-			taskRT.attempts++
+			taskRT.incrementAttempts()
 			assignment := TaskAssignment{
 				LeaseID:               leaseID,
 				WorkflowID:            run.sub.WorkflowID,
@@ -350,7 +376,7 @@ func (m *Manager) HandleTaskReport(ctx context.Context, report *TaskReport) erro
 		m.TriggerDispatch()
 		return nil
 	default:
-		taskRT.errMsg = report.ErrorMessage
+		taskRT.recordError(report.ErrorMessage)
 		if _, err := targetRun.state.MarkFailed(nodeID); err != nil {
 			return fmt.Errorf("mark failed: %w", err)
 		}
@@ -361,12 +387,13 @@ func (m *Manager) HandleTaskReport(ctx context.Context, report *TaskReport) erro
 		if report.Status != "SUCCESS" {
 			st = "FAILED"
 		}
+		attempts, errMessage := taskRT.snapshot()
 		if err := m.repo.SaveTaskCheckpoint(ctx, &storage.TaskCheckpoint{
 			WorkflowID:      targetRun.sub.WorkflowID,
 			TaskID:          report.TaskID,
 			Status:          st,
-			Attempts:        taskRT.attempts,
-			ErrorMessage:    taskRT.errMsg,
+			Attempts:        attempts,
+			ErrorMessage:    errMessage,
 			OutputArtifacts: report.OutputArtifacts,
 		}); err != nil {
 			return fmt.Errorf("save task checkpoint: %w", err)
@@ -420,13 +447,14 @@ func (m *Manager) GetWorkflow(workflowID string) (*WorkflowSnapshot, bool) {
 			slog.Error("read node status", "workflow_id", run.sub.WorkflowID, "node_id", i, "err", err)
 			st = graph.StatePending
 		}
+		attempts, errMessage := tr.snapshot()
 		snapshots[i] = TaskSnapshot{
 			TaskID:       tr.spec.TaskID,
 			Entrypoint:   tr.spec.Entrypoint,
 			Params:       tr.spec.Params,
 			Status:       nodeStateString(st),
-			Attempts:     tr.attempts,
-			ErrorMessage: tr.errMsg,
+			Attempts:     attempts,
+			ErrorMessage: errMessage,
 		}
 	}
 
@@ -607,8 +635,8 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 			if !ok {
 				continue
 			}
-			run.tasks[nid].attempts = cp.Attempts
-			run.tasks[nid].errMsg = cp.ErrorMessage
+			run.tasks[nid].setAttempts(cp.Attempts)
+			run.tasks[nid].recordError(cp.ErrorMessage)
 			if len(cp.OutputArtifacts) > 0 {
 				run.artifacts[taskKey] = cp.OutputArtifacts
 			}
