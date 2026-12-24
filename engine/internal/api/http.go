@@ -17,6 +17,13 @@ type Metrics struct {
 	WorkflowsSubmitted atomic.Uint64
 	WorkflowsCancelled atomic.Uint64
 	TasksDispatched    atomic.Uint64
+	TasksCompleted     atomic.Uint64
+	TasksFailed        atomic.Uint64
+	TasksRetried       atomic.Uint64
+	TasksCached        atomic.Uint64
+	LeasesExpired      atomic.Uint64
+	CacheHits          atomic.Uint64
+	CacheMisses        atomic.Uint64
 }
 
 const maxRequestBodyBytes = 1 << 20
