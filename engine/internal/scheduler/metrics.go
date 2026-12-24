@@ -11,10 +11,14 @@ type MetricsSnapshot struct {
 	TasksRetried    uint64
 	LeasesExpired   uint64
 	ActiveLeases    int
+	ActiveWorkflows int
 }
 
 // MetricsSnapshot returns the current task lifecycle counters.
 func (m *Manager) MetricsSnapshot() MetricsSnapshot {
+	m.mu.RLock()
+	activeWorkflows := len(m.activeIDs)
+	m.mu.RUnlock()
 	return MetricsSnapshot{
 		TasksDispatched: m.tasksDispatched.Load(),
 		TasksCompleted:  m.tasksCompleted.Load(),
@@ -23,5 +27,6 @@ func (m *Manager) MetricsSnapshot() MetricsSnapshot {
 		TasksRetried:    m.tasksRetried.Load(),
 		LeasesExpired:   m.leasesExpired.Load(),
 		ActiveLeases:    m.registry.ActiveLeaseCountTotal(),
+		ActiveWorkflows: activeWorkflows,
 	}
 }
