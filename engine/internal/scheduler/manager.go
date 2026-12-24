@@ -351,6 +351,22 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 							"task_id", taskRT.spec.TaskID,
 							"err", err)
 					} else {
+						if repo := m.repository(); repo != nil {
+							attempts, errMessage := taskRT.snapshot()
+							if err := repo.SaveTaskCheckpoint(ctx, &storage.TaskCheckpoint{
+								WorkflowID:      run.sub.WorkflowID,
+								TaskID:          taskRT.spec.TaskID,
+								Status:          "CACHED",
+								Attempts:        attempts,
+								ErrorMessage:    errMessage,
+								OutputArtifacts: outputs,
+							}); err != nil {
+								slog.Error("save cache-hit checkpoint",
+									"workflow_id", run.sub.WorkflowID,
+									"task_id", taskRT.spec.TaskID,
+									"err", err)
+							}
+						}
 						m.checkWorkflowCompletion(ctx, run)
 					}
 					continue
