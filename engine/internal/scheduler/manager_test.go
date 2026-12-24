@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 )
@@ -148,6 +149,189 @@ func TestManagerPreemptedRequeue(t *testing.T) {
 	}
 
 	snap, ok := mgr.GetWorkflow(wfID)
+	if !ok || snap.Status != "COMPLETED" {
+		t.Fatalf("expected COMPLETED workflow, got %+v (ok=%v)", snap, ok)
+	}
+}
+
+func TestManagerRequeuesTaskWhenWorkerAcquisitionFails(t *testing.T) {
+	reg := NewRegistry(15 * time.Second)
+	mgr := NewManager(reg, nil, nil)
+	reg.Register(&WorkerSession{
+		WorkerID:       "w-small",
+		TotalCPUCores:  4,
+		TotalMemoryMB:  128,
+		PushAssignment: func(TaskAssignment) error { return nil },
+	})
+
+	ctx := context.Background()
+	wfID, err := mgr.SubmitWorkflow(ctx, &WorkflowSubmission{
+		WorkflowID: "wf_requeue_acquire",
+		Name:       "requeue_acquire",
+		Version:    "1.0.0",
+		Tasks: []TaskSubmission{
+			{TaskID: "t1", Entrypoint: "m:t1", Resources: ResourceSpec{CPUCores: 1, MemoryMB: 1024}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("submit error: %v", err)
+	}
+
+	if dispatched := mgr.DispatchReady(ctx); dispatched != 0 {
+		t.Fatalf("expected no dispatch with insufficient memory, got %d", dispatched)
+	}
+	snap, ok := mgr.GetWorkflow(wfID)
+	if !ok || len(snap.Tasks) != 1 || snap.Tasks[0].Status != "READY" {
+		t.Fatalf("expected task to return to READY, got %+v (ok=%v)", snap, ok)
+	}
+
+	assigned := make(chan TaskAssignment, 1)
+	reg.Register(&WorkerSession{
+		WorkerID:       "w-big",
+		TotalCPUCores:  4,
+		TotalMemoryMB:  4096,
+		PushAssignment: func(a TaskAssignment) error { assigned <- a; return nil },
+	})
+	if dispatched := mgr.DispatchReady(ctx); dispatched != 1 {
+		t.Fatalf("expected dispatch after registering a suitable worker, got %d", dispatched)
+	}
+	assignment := <-assigned
+	if err := mgr.HandleTaskReport(ctx, &TaskReport{
+		LeaseID: assignment.LeaseID,
+		TaskID:  "t1",
+		Status:  "SUCCESS",
+	}); err != nil {
+		t.Fatalf("handle success report error: %v", err)
+	}
+
+	snap, ok = mgr.GetWorkflow(wfID)
+	if !ok || snap.Status != "COMPLETED" {
+		t.Fatalf("expected COMPLETED workflow, got %+v (ok=%v)", snap, ok)
+	}
+}
+
+func TestManagerRequeuesTaskWhenAssignmentPushFails(t *testing.T) {
+	reg := NewRegistry(15 * time.Second)
+	mgr := NewManager(reg, nil, nil)
+
+	pushes := 0
+	assigned := make(chan TaskAssignment, 1)
+	reg.Register(&WorkerSession{
+		WorkerID:      "w1",
+		TotalCPUCores: 4,
+		TotalMemoryMB: 4096,
+		PushAssignment: func(a TaskAssignment) error {
+			pushes++
+			if pushes == 1 {
+				return errors.New("stream unavailable")
+			}
+			assigned <- a
+			return nil
+		},
+	})
+
+	ctx := context.Background()
+	wfID, err := mgr.SubmitWorkflow(ctx, &WorkflowSubmission{
+		WorkflowID: "wf_requeue_push",
+		Name:       "requeue_push",
+		Version:    "1.0.0",
+		Tasks: []TaskSubmission{
+			{TaskID: "t1", Entrypoint: "m:t1", Resources: ResourceSpec{CPUCores: 1, MemoryMB: 64}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("submit error: %v", err)
+	}
+
+	if dispatched := mgr.DispatchReady(ctx); dispatched != 0 {
+		t.Fatalf("expected no dispatch after the first push failure, got %d", dispatched)
+	}
+	if pushes != 1 {
+		t.Fatalf("expected dispatch to stop after one failed push, got %d pushes", pushes)
+	}
+	snap, ok := mgr.GetWorkflow(wfID)
+	if !ok || len(snap.Tasks) != 1 || snap.Tasks[0].Status != "READY" {
+		t.Fatalf("expected task to return to READY after push failure, got %+v (ok=%v)", snap, ok)
+	}
+
+	if dispatched := mgr.DispatchReady(ctx); dispatched != 1 {
+		t.Fatalf("expected task to be dispatched on the next pass, got %d", dispatched)
+	}
+	if pushes != 2 {
+		t.Fatalf("expected one failed push and one successful push, got %d pushes", pushes)
+	}
+	assignment := <-assigned
+	if err := mgr.HandleTaskReport(ctx, &TaskReport{
+		LeaseID: assignment.LeaseID,
+		TaskID:  "t1",
+		Status:  "SUCCESS",
+	}); err != nil {
+		t.Fatalf("handle success report error: %v", err)
+	}
+
+	snap, ok = mgr.GetWorkflow(wfID)
+	if !ok || snap.Status != "COMPLETED" {
+		t.Fatalf("expected COMPLETED workflow, got %+v (ok=%v)", snap, ok)
+	}
+}
+
+func TestManagerFailedDispatchDoesNotStrandGPUOnlyTask(t *testing.T) {
+	reg := NewRegistry(15 * time.Second)
+	mgr := NewManager(reg, nil, nil)
+	reg.Register(&WorkerSession{
+		WorkerID:       "w-cpu-only",
+		TotalCPUCores:  4,
+		TotalMemoryMB:  4096,
+		GPUAvailable:   false,
+		PushAssignment: func(TaskAssignment) error { return nil },
+	})
+
+	ctx := context.Background()
+	wfID, err := mgr.SubmitWorkflow(ctx, &WorkflowSubmission{
+		WorkflowID: "wf_requeue_gpu",
+		Name:       "requeue_gpu",
+		Version:    "1.0.0",
+		Tasks: []TaskSubmission{
+			{
+				TaskID:     "t1",
+				Entrypoint: "m:t1",
+				Resources:  ResourceSpec{CPUCores: 1, MemoryMB: 64, GPURequired: true},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("submit error: %v", err)
+	}
+
+	if dispatched := mgr.DispatchReady(ctx); dispatched != 0 {
+		t.Fatalf("expected no dispatch without a GPU worker, got %d", dispatched)
+	}
+	snap, ok := mgr.GetWorkflow(wfID)
+	if !ok || len(snap.Tasks) != 1 || snap.Tasks[0].Status != "READY" {
+		t.Fatalf("expected GPU-only task to remain READY, got %+v (ok=%v)", snap, ok)
+	}
+
+	assigned := make(chan TaskAssignment, 1)
+	reg.Register(&WorkerSession{
+		WorkerID:       "w-gpu",
+		TotalCPUCores:  4,
+		TotalMemoryMB:  4096,
+		GPUAvailable:   true,
+		PushAssignment: func(a TaskAssignment) error { assigned <- a; return nil },
+	})
+	if dispatched := mgr.DispatchReady(ctx); dispatched != 1 {
+		t.Fatalf("expected dispatch after registering a GPU worker, got %d", dispatched)
+	}
+	assignment := <-assigned
+	if err := mgr.HandleTaskReport(ctx, &TaskReport{
+		LeaseID: assignment.LeaseID,
+		TaskID:  "t1",
+		Status:  "SUCCESS",
+	}); err != nil {
+		t.Fatalf("handle success report error: %v", err)
+	}
+
+	snap, ok = mgr.GetWorkflow(wfID)
 	if !ok || snap.Status != "COMPLETED" {
 		t.Fatalf("expected COMPLETED workflow, got %+v (ok=%v)", snap, ok)
 	}

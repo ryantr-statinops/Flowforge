@@ -242,12 +242,8 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 
 			worker, acquired := m.registry.AcquireWorker(lease, taskRT.spec.Resources)
 			if !acquired {
-				// No matching idle worker right now; re-queue by creating a fresh ready notification
-				// and putting the node back? Instead of spinning, mark as pending-retry via state:
-				// Note: PopReady moved it to StateRunning, so we restore via retry or wait.
-				// For simplicity in V1, we dispatch only after checking or hold in a small queue.
-				// Here we mark failed-attempt? No — we should avoid popping unless a worker is available,
-				// OR release back. Since Registry has AcquireWorker, let's check worker availability first.
+				// PopReady moved the node to RUNNING. Return it to READY and stop
+				// this pass; a later trigger can dispatch it to a suitable worker.
 				if err := m.requeuePoppedNode(run, nodeID); err != nil {
 					slog.Error("requeue popped node",
 						"workflow_id", run.sub.WorkflowID,
@@ -270,14 +266,21 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 			}
 
 			if err := worker.PushAssignment(assignment); err != nil {
-				m.registry.ReleaseLease(leaseID, taskRT.spec.Resources)
+				if _, released := m.registry.ReleaseLease(leaseID, taskRT.spec.Resources); !released {
+					slog.Error("release lease after assignment push failure",
+						"workflow_id", run.sub.WorkflowID,
+						"task_id", taskRT.spec.TaskID,
+						"lease_id", leaseID)
+				}
 				if requeueErr := m.requeuePoppedNode(run, nodeID); requeueErr != nil {
 					slog.Error("requeue popped node after push failure",
 						"workflow_id", run.sub.WorkflowID,
 						"node_id", nodeID,
 						"err", requeueErr)
 				}
-				continue
+				// Do not retry the just-requeued node in this pass; doing so would
+				// spin if the worker stream remains unavailable.
+				break
 			}
 			dispatched++
 		}
@@ -285,8 +288,13 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 	return dispatched
 }
 
-func (m *Manager) requeuePoppedNode(_ *workflowRun, _ graph.NodeID) error {
-	// Placeholder handled cleanly by worker-pull or capacity check; see HandleTaskReport.
+func (m *Manager) requeuePoppedNode(run *workflowRun, nodeID graph.NodeID) error {
+	if run == nil || run.state == nil {
+		return fmt.Errorf("requeue node %d: %w", nodeID, graph.ErrInvalidNodeID)
+	}
+	if err := run.state.Requeue(nodeID); err != nil {
+		return fmt.Errorf("requeue popped node %d: %w", nodeID, err)
+	}
 	return nil
 }
 
