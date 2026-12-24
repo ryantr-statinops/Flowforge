@@ -25,3 +25,16 @@ func TestLoadFromEnvParsesAuthenticationOverrides(t *testing.T) {
 		t.Fatal("expected FLOWFORGE_ALLOW_UNAUTHENTICATED_LOCAL=0 to disable local override")
 	}
 }
+
+func TestLoadFromEnvParsesHTTPTimeouts(t *testing.T) {
+	t.Setenv("FLOWFORGE_HTTP_READ_TIMEOUT_MS", "1200")
+	t.Setenv("FLOWFORGE_HTTP_WRITE_TIMEOUT_MS", "2300")
+	t.Setenv("FLOWFORGE_HTTP_IDLE_TIMEOUT_MS", "3400")
+	cfg := LoadFromEnv()
+	if cfg.HTTPReadTimeout.Milliseconds() != 1200 ||
+		cfg.HTTPWriteTimeout.Milliseconds() != 2300 ||
+		cfg.HTTPIdleTimeout.Milliseconds() != 3400 {
+		t.Fatalf("unexpected HTTP timeouts: read=%v write=%v idle=%v",
+			cfg.HTTPReadTimeout, cfg.HTTPWriteTimeout, cfg.HTTPIdleTimeout)
+	}
+}

@@ -86,3 +86,32 @@ func TestHTTPWorkflowLifecycleAndAuth(t *testing.T) {
 		t.Fatalf("unexpected cache clear response: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestHTTPAuthFailsClosedWithoutProvider(t *testing.T) {
+	reg := scheduler.NewRegistry(15 * time.Second)
+	mgr := scheduler.NewManager(reg, nil, nil)
+	srv := NewHTTPServer(mgr, reg, nil, &Metrics{})
+	handler := srv.Handler()
+	req := httptest.NewRequest(http.MethodPost, "/v1/workflows", bytes.NewBufferString(`{}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without auth provider, got %d", rec.Code)
+	}
+}
+
+func TestHTTPRejectsOversizedRequestBody(t *testing.T) {
+	reg := scheduler.NewRegistry(15 * time.Second)
+	mgr := scheduler.NewManager(reg, nil, nil)
+	auth := extensions.TokenAuthProvider{ExpectedToken: "secret-token"}
+	srv := NewHTTPServer(mgr, reg, auth, &Metrics{})
+	handler := srv.Handler()
+	oversized := `{"workflow_id":"wf_big","name":"demo","tasks":[],"padding":"` + strings.Repeat("x", maxRequestBodyBytes+1) + `"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/workflows", bytes.NewBufferString(oversized))
+	req.Header.Set("Authorization", "Bearer secret-token")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected 413 for oversized body, got %d %s", rec.Code, rec.Body.String())
+	}
+}
