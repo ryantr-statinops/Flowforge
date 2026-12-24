@@ -21,7 +21,7 @@
         </mxCell>
 
         <!-- Phase 4 -->
-        <mxCell id="p4" value="&lt;b&gt;Phase 04: Smart Caching &amp;amp; Persistent State&lt;/b&gt;&lt;br&gt;Merkle DAG Hasher | SQLite / PostgreSQL State Engine | S3/MinIO Artifact Store | Audit Lineage Export" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#D5A6BD;strokeWidth=2;fontColor=#D5A6BD;fontSize=12;fontFamily=Helvetica;" vertex="1" parent="1">
+        <mxCell id="p4" value="&lt;b&gt;Phase 04: Smart Caching &amp;amp; Persistent State&lt;/b&gt;&lt;br&gt;Merkle DAG Hasher | File WAL / PostgreSQL State Engine | S3/MinIO Artifact Store | Audit Lineage Export" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#D5A6BD;strokeWidth=2;fontColor=#D5A6BD;fontSize=12;fontFamily=Helvetica;" vertex="1" parent="1">
           <mxGeometry x="100" y="330" width="700" height="60" as="geometry" />
         </mxCell>
 

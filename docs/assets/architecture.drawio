@@ -26,7 +26,7 @@
         </mxCell>
 
         <!-- Submodule: State Engine -->
-        <mxCell id="state_engine" value="&lt;b&gt;State &amp;amp; Lease Engine&lt;/b&gt;&#xa;• PostgreSQL / SQLite State&#xa;• Lease TTL (15s Auto-Expire)&#xa;• Heartbeat Monitor (5s Probe)&#xa;• Failover &amp;amp; Crash Recovery" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;align=left;spacingLeft=10;verticalAlign=middle;" vertex="1" parent="coordinator_box">
+        <mxCell id="state_engine" value="&lt;b&gt;State &amp;amp; Lease Engine&lt;/b&gt;&#xa;• PostgreSQL / File WAL State&#xa;• Lease TTL (15s Auto-Expire)&#xa;• Heartbeat Monitor (5s Probe)&#xa;• Failover &amp;amp; Crash Recovery" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;align=left;spacingLeft=10;verticalAlign=middle;" vertex="1" parent="coordinator_box">
           <mxGeometry x="590" y="50" width="220" height="160" as="geometry" />
         </mxCell>
 

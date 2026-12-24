@@ -35,7 +35,7 @@
   <!-- Phase 4 -->
   <rect x="50" y="290" width="760" height="58" class="box" stroke="#bc8cff" />
   <text x="430" y="314" text-anchor="middle" class="text-title" fill="#bc8cff">Phase 04: Smart Caching &amp; Persistent State</text>
-  <text x="430" y="332" text-anchor="middle" class="text-sub">Merkle DAG Hasher | SQLite / PostgreSQL State Engine | S3/MinIO Artifact Store | Audit Lineage Export</text>
+  <text x="430" y="332" text-anchor="middle" class="text-sub">Merkle DAG Hasher | File WAL / PostgreSQL State Engine | S3/MinIO Artifact Store | Audit Lineage Export</text>
 
   <line x1="430" y1="348" x2="430" y2="378" class="arrow" />
 

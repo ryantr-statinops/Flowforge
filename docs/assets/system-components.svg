@@ -53,7 +53,7 @@
   <!-- Persistence Layer -->
   <rect x="210" y="405" width="480" height="48" class="box-sub" stroke="#a371f7" />
   <text x="450" y="426" text-anchor="middle" class="text-title" fill="#a371f7">State &amp; Persistence Layer</text>
-  <text x="450" y="443" text-anchor="middle" class="text-sub" fill="#8b949e">SQLite (Standalone WAL) / PostgreSQL (Cluster Scale)</text>
+  <text x="450" y="443" text-anchor="middle" class="text-sub" fill="#8b949e">File WAL (Standalone) / PostgreSQL (Cluster Scale)</text>
 
   <!-- Arrow Coordinator -> Workers -->
   <line x1="450" y1="490" x2="450" y2="548" class="arrow" />

@@ -95,13 +95,13 @@ The canonical contract is `proto/flowforge/v1/engine.proto`. The Go server curre
 # Generate Go code
 protoc --go_out=. --go_opt=paths=source_relative \
        --go-grpc_out=. --go-grpc_opt=paths=source_relative \
-       engine/api/proto/execution.proto
+       proto/flowforge/v1/engine.proto
 
 # Generate Python code
-python3 -m grpc_tools.protoc -I engine/api/proto \
+python3 -m grpc_tools.protoc -I proto \
        --python_out=sdk/python/flowforge/proto \
        --grpc_python_out=sdk/python/flowforge/proto \
-       engine/api/proto/execution.proto
+       proto/flowforge/v1/engine.proto
 ```
 
 ---
