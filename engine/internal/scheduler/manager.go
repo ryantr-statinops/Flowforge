@@ -502,6 +502,7 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 			}
 			taskRT.incrementAttempts()
 			dispatched++
+			m.tasksDispatched.Add(1)
 		}
 	}
 	return dispatched
