@@ -62,7 +62,9 @@ class FlowforgeWorker:
         self.cpu_cores = cpu_cores or (os.cpu_count() or 2)
         self.memory_mb = memory_mb
         self.isolate_subprocess = isolate_subprocess
-        self.auth_token = auth_token if auth_token is not None else os.getenv("FLOWFORGE_AUTH_TOKEN")
+        self.auth_token = (
+            auth_token if auth_token is not None else os.getenv("FLOWFORGE_AUTH_TOKEN")
+        )
         self._session_token: str | None = None
         self._stop_event = threading.Event()
         self._preempted = threading.Event()
