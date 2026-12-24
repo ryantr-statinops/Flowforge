@@ -5,8 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
+from flowforge.client import FlowforgeClient
+from flowforge.config import FlowforgeConfig
+from flowforge.decorators import task, workflow
 from flowforge.worker.agent import FlowforgeWorker, _lease_trace_id
 
 
@@ -95,3 +99,31 @@ def test_worker_includes_trace_id_in_log_chunks(
     for chunk in channel.sent:
         assert chunk["trace_id"] == "worker-trace-002"
         assert chunk["workflow_id"] == "wf_trace"
+
+
+def test_client_sends_trace_id_header(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["x-trace-id"] = request.headers.get("x-trace-id", "")
+        return httpx.Response(200, json={"workflow_id": "wf_1", "status": "RUNNING"})
+
+    client = FlowforgeClient(FlowforgeConfig(auth_token="secret"))
+    monkeypatch.setattr(
+        client,
+        "_client",
+        httpx.Client(base_url="http://test", transport=httpx.MockTransport(handler)),
+    )
+
+    @task
+    def step() -> int:
+        return 1
+
+    @workflow
+    def wf() -> int:
+        return step()
+
+    resp = client.submit_workflow(wf.compile(), trace_id="client-trace-009")
+    assert resp["workflow_id"] == "wf_1"
+    assert seen["x-trace-id"] == "client-trace-009"
+    client.close()
