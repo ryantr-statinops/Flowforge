@@ -694,6 +694,7 @@ func (m *Manager) handleTaskReport(
 			}
 			return fmt.Errorf("mark failed: %w", err)
 		}
+		m.tasksFailed.Add(1)
 	}
 
 	if repo := m.repository(); repo != nil {
