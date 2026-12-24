@@ -54,7 +54,7 @@ for _ in $(seq 1 30); do
 done
 
 echo "==> Checking Grafana health..."
-wait_for "grafana health" "http://localhost:3000/api/health" '"database":"ok"'
+wait_for "grafana health" "http://localhost:3000/api/health" '"database": "ok"'
 
 echo "Monitoring smoke test passed."
 echo "Grafana: http://localhost:3000 (dashboard: Flowforge / Flowforge Coordinator)"
