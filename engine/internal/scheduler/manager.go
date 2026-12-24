@@ -685,6 +685,7 @@ func (m *Manager) handleTaskReport(
 					return fmt.Errorf("save retry checkpoint: %w", err)
 				}
 			}
+			m.tasksRetried.Add(1)
 			m.scheduleRetry(targetRun, nodeID, retryBackoff(taskRT.spec.RetryPolicy, attempts))
 			return nil
 		}
