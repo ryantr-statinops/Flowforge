@@ -36,6 +36,7 @@ pytest sdk/python/
 | [**architecture.md**](architecture.md) | Internal Code Architecture | Deep dive into codebase organization, module boundaries, call graphs, and concurrency locks. |
 | [**release.md**](release.md) | Release & Versioning | Semantic versioning standards, release checklist, binary packaging, and PyPI wheel distribution. |
 | [**debugging.md**](debugging.md) | Debugging & Profiling | Structured logging, `pprof` CPU/memory profiling, Delve debugging, and lineage error reproduction. |
+| [**observability.md**](observability.md) | Observability | Prometheus metrics reference, optional Grafana/Prometheus monitoring overlay, and smoke test. |
 | [**docs-writing.md**](docs-writing.md) | Documentation Authoring | Writing standards, Draw.io diagrams, SVG Dark/Light theming, and static site publication. |
 
 ---
