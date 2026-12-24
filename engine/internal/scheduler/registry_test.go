@@ -92,6 +92,43 @@ func TestRegistryClampsCapacityReports(t *testing.T) {
 	}
 }
 
+func TestRegistryBindAndUnregisterOwnSession(t *testing.T) {
+	reg := NewRegistry(15 * time.Second)
+	session := &WorkerSession{
+		WorkerID:      "w1",
+		TotalCPUCores: 2,
+		TotalMemoryMB: 1024,
+	}
+	reg.Register(session)
+
+	bound, ok := reg.BindWorkerSession("w1", func(TaskAssignment) error { return nil }, nil)
+	if !ok || bound != session {
+		t.Fatalf("expected session to bind once, bound=%v ok=%v", bound, ok)
+	}
+	if _, ok := reg.BindWorkerSession("w1", func(TaskAssignment) error { return nil }, nil); ok {
+		t.Fatal("expected second bind to fail")
+	}
+
+	lease := &Lease{LeaseID: "l1", WorkflowID: "wf1", TaskID: "t1"}
+	if _, ok := reg.AcquireWorker(lease, ResourceSpec{CPUCores: 1, MemoryMB: 64}); !ok {
+		t.Fatal("expected lease acquisition after bind")
+	}
+	other := &WorkerSession{WorkerID: "w1"}
+	if orphaned := reg.UnregisterSession("w1", other); len(orphaned) != 0 {
+		t.Fatalf("foreign session must not unregister worker, got leases %+v", orphaned)
+	}
+	if reg.WorkerCount() != 1 {
+		t.Fatal("expected worker to remain registered after foreign unregister")
+	}
+	orphaned := reg.UnregisterSession("w1", session)
+	if len(orphaned) != 1 || orphaned[0].LeaseID != "l1" {
+		t.Fatalf("expected owning session to return its lease, got %+v", orphaned)
+	}
+	if reg.WorkerCount() != 0 {
+		t.Fatal("expected worker to be removed by owning session")
+	}
+}
+
 func TestRegistryDoesNotAcquireBeyondCapacity(t *testing.T) {
 	reg := NewRegistry(15 * time.Second)
 	session := &WorkerSession{
