@@ -432,6 +432,7 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 									"err", err)
 							}
 						}
+						m.tasksCached.Add(1)
 						m.checkWorkflowCompletion(ctx, run)
 					}
 					continue
