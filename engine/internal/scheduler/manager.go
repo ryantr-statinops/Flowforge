@@ -241,6 +241,10 @@ func (m *Manager) SubmitWorkflow(ctx context.Context, sub *WorkflowSubmission) (
 	if submission.WorkflowID == "" {
 		submission.WorkflowID = fmt.Sprintf("wf_%s_%d", submission.Name, time.Now().UnixNano())
 	}
+	if !ValidTraceID(submission.TraceID) {
+		submission.TraceID = TraceIDFromContext(ctx)
+	}
+	submission.TraceID = NormalizeTraceID(submission.TraceID)
 	if err := validateWorkflowSubmission(submission); err != nil {
 		return "", err
 	}
@@ -1094,6 +1098,7 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 				"err", err)
 			continue
 		}
+		sub.TraceID = NormalizeTraceID(sub.TraceID)
 		specs := make([]graph.NodeSpec, len(sub.Tasks))
 		for i := range sub.Tasks {
 			t := &sub.Tasks[i]
