@@ -35,10 +35,34 @@ go test -v -race ./internal/graph/...
 ```
 
 ### 2.2 Coverage Thresholds
-* **`internal/graph` (DSA Core):** $\ge 95\%$ branch coverage
-* **`internal/scheduler`:** $\ge 90\%$ branch coverage
-* **`internal/lease`:** $\ge 85\%$ branch coverage
-* **Global Engine Target:** $\ge 85\%$ overall coverage
+
+Enforced in CI by `scripts/check_go_coverage.sh` (also `make coverage`):
+
+| Package | Gate |
+|---|---|
+| `internal/api` | $\ge 85\%$ statements |
+| `internal/storage` | $\ge 85\%$ statements |
+| `internal/scheduler` | $\ge 85\%$ statements |
+| `internal/cache` | $\ge 85\%$ statements |
+
+The `storage` gate requires `FLOWFORGE_TEST_POSTGRES_DSN` pointing at a
+reachable PostgreSQL (CI provisions a `postgres:16-alpine` service); without
+it only the WAL half of the package is measured and the gate cannot pass.
+
+Python gates are enforced by `scripts/check_python_coverage.py` against a
+`coverage.json` report: total $\ge 85\%$, plus per-module floors
+(`io/columnar.py` $\ge 90\%$, `io/database.py` $\ge 80\%$,
+`worker/sandbox.py` $\ge 90\%$, `worker/agent.py` $\ge 80\%$,
+`cli.py` $\ge 90\%$). Run both gates locally with:
+
+```bash
+make coverage
+# Go only:
+bash scripts/check_go_coverage.sh
+# Python only (quant extra so columnar/database code is measured):
+cd sdk/python && uv run --extra quant pytest tests --cov-report=json:coverage.json
+python3 scripts/check_python_coverage.py sdk/python/coverage.json
+```
 
 ---
 
