@@ -362,3 +362,47 @@ func TestGraphAndHeapEdgeCases(t *testing.T) {
 		t.Fatalf("expected MarkFailed on completed node error")
 	}
 }
+
+func TestExecutionStateCancelAll(t *testing.T) {
+	dag, err := BuildDAG([]NodeSpec{
+		{ID: "root"},
+		{ID: "child", Dependencies: []string{"root"}},
+		{ID: "done"},
+	})
+	if err != nil {
+		t.Fatalf("build error: %v", err)
+	}
+	state, err := NewExecutionState(dag)
+	if err != nil {
+		t.Fatalf("state error: %v", err)
+	}
+
+	doneID, _ := dag.Lookup("done")
+	for {
+		id, ok := state.PopReady()
+		if !ok {
+			break
+		}
+		if id == doneID {
+			if _, err := state.MarkCompleted(id, false); err != nil {
+				t.Fatalf("mark completed error: %v", err)
+			}
+			break
+		}
+	}
+
+	cancelled := state.CancelAll()
+	if len(cancelled) != 2 {
+		t.Fatalf("expected 2 cancelled nodes, got %d (%v)", len(cancelled), cancelled)
+	}
+	if !state.IsDone() {
+		t.Fatal("expected execution state to be done after CancelAll")
+	}
+	stats := state.Stats()
+	if stats.Cancelled != 2 || stats.Completed != 1 || stats.Failed != 0 {
+		t.Fatalf("unexpected stats after CancelAll: %+v", stats)
+	}
+	if again := state.CancelAll(); len(again) != 0 {
+		t.Fatalf("expected second CancelAll to be a no-op, got %v", again)
+	}
+}
