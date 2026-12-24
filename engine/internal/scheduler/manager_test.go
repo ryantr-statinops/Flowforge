@@ -250,8 +250,8 @@ func TestManagerRequeuesTaskWhenAssignmentPushFails(t *testing.T) {
 		t.Fatalf("expected dispatch to stop after one failed push, got %d pushes", pushes)
 	}
 	snap, ok := mgr.GetWorkflow(wfID)
-	if !ok || len(snap.Tasks) != 1 || snap.Tasks[0].Status != "READY" {
-		t.Fatalf("expected task to return to READY after push failure, got %+v (ok=%v)", snap, ok)
+	if !ok || len(snap.Tasks) != 1 || snap.Tasks[0].Status != "READY" || snap.Tasks[0].Attempts != 0 {
+		t.Fatalf("expected task to return to READY without consuming an attempt, got %+v (ok=%v)", snap, ok)
 	}
 
 	if dispatched := mgr.DispatchReady(ctx); dispatched != 1 {
