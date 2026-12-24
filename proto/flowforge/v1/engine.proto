@@ -33,6 +33,7 @@ message WorkerRegistrationResponse {
   int32 heartbeat_interval_ms = 2;
   int32 lease_ttl_ms = 3;
   string reject_reason = 4;
+  string session_token = 5;
 }
 
 message WorkerMessage {

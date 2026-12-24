@@ -2,6 +2,10 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -54,6 +58,7 @@ type WorkerRegistrationRequest struct {
 // WorkerRegistrationResponse mirrors proto WorkerRegistrationResponse.
 type WorkerRegistrationResponse struct {
 	RejectReason        string `json:"reject_reason,omitempty"`
+	SessionToken        string `json:"session_token,omitempty"`
 	HeartbeatIntervalMs int32  `json:"heartbeat_interval_ms"`
 	LeaseTTLMs          int32  `json:"lease_ttl_ms"`
 	Accepted            bool   `json:"accepted"`
@@ -86,15 +91,22 @@ type CoordinatorMessageEnvelope struct {
 	HeartbeatAck *HeartbeatAckPayload             `json:"heartbeat_ack,omitempty"`
 }
 
+type workerRegistration struct {
+	secret string
+	active bool
+}
+
 // ExecutionServer implements the flowforge.v1.ExecutionService gRPC service.
 type ExecutionServer struct {
-	manager     *scheduler.Manager
-	registry    *scheduler.Registry
-	auth        extensions.AuthProvider
-	logs        *LogStore
-	logger      *slog.Logger
-	heartbeatMs int32
-	leaseTTLMs  int32
+	manager         *scheduler.Manager
+	registry        *scheduler.Registry
+	auth            extensions.AuthProvider
+	logs            *LogStore
+	logger          *slog.Logger
+	registrations   map[string]*workerRegistration
+	registrationsMu sync.Mutex
+	heartbeatMs     int32
+	leaseTTLMs      int32
 }
 
 // NewExecutionServer constructs an ExecutionServer.
@@ -106,12 +118,13 @@ func NewExecutionServer(
 	leaseTTL time.Duration,
 ) *ExecutionServer {
 	return &ExecutionServer{
-		manager:     manager,
-		registry:    registry,
-		logs:        NewLogStore(),
-		logger:      logger,
-		heartbeatMs: int32(heartbeatInterval.Milliseconds()),
-		leaseTTLMs:  int32(leaseTTL.Milliseconds()),
+		manager:       manager,
+		registry:      registry,
+		logs:          NewLogStore(),
+		logger:        logger,
+		registrations: make(map[string]*workerRegistration),
+		heartbeatMs:   int32(heartbeatInterval.Milliseconds()),
+		leaseTTLMs:    int32(leaseTTL.Milliseconds()),
 	}
 }
 
@@ -183,6 +196,77 @@ func (s *ExecutionServer) streamAuthInterceptor(
 	return handler(s, &authenticatedStream{ServerStream: stream, ctx: authCtx})
 }
 
+func workerCredentials(ctx context.Context) (workerID, token string) {
+	md, ok := metadata.FromIncomingContext(ctx)
+	if !ok {
+		return "", ""
+	}
+	if values := md.Get("x-worker-id"); len(values) > 0 {
+		workerID = strings.TrimSpace(values[0])
+	}
+	if values := md.Get("x-worker-token"); len(values) > 0 {
+		token = strings.TrimSpace(values[0])
+	}
+	return workerID, token
+}
+
+func secretsEqual(a, b string) bool {
+	aDigest := sha256.Sum256([]byte(a))
+	bDigest := sha256.Sum256([]byte(b))
+	return subtle.ConstantTimeCompare(aDigest[:], bDigest[:]) == 1
+}
+
+func (s *ExecutionServer) validateWorkerCredentials(ctx context.Context) (string, error) {
+	workerID, token := workerCredentials(ctx)
+	if workerID == "" || token == "" {
+		return "", status.Error(codes.Unauthenticated, "missing worker session credentials")
+	}
+	s.registrationsMu.Lock()
+	defer s.registrationsMu.Unlock()
+	registration, ok := s.registrations[workerID]
+	if !ok || !secretsEqual(token, registration.secret) {
+		return "", status.Error(codes.Unauthenticated, "invalid worker session credentials")
+	}
+	return workerID, nil
+}
+
+func (s *ExecutionServer) beginWorkerSession(
+	ctx context.Context,
+	pushAssignment func(scheduler.TaskAssignment) error,
+	pushCancellation func(scheduler.TaskCancellationOrder) error,
+) (workerID, token string, session *scheduler.WorkerSession, err error) {
+	workerID, token = workerCredentials(ctx)
+	if workerID == "" || token == "" {
+		return "", "", nil, status.Error(codes.Unauthenticated, "missing worker session credentials")
+	}
+
+	s.registrationsMu.Lock()
+	defer s.registrationsMu.Unlock()
+	registration, ok := s.registrations[workerID]
+	if !ok || !secretsEqual(token, registration.secret) {
+		return "", "", nil, status.Error(codes.Unauthenticated, "invalid worker session credentials")
+	}
+	if registration.active {
+		return "", "", nil, status.Error(codes.FailedPrecondition, "worker session already active")
+	}
+	var bound bool
+	session, bound = s.registry.BindWorkerSession(workerID, pushAssignment, pushCancellation)
+	if !bound {
+		return "", "", nil, status.Error(codes.FailedPrecondition, "worker session is not registered or already bound")
+	}
+	registration.active = true
+	return workerID, token, session, nil
+}
+
+func (s *ExecutionServer) endWorkerSession(workerID, token string, session *scheduler.WorkerSession) []*scheduler.Lease {
+	s.registrationsMu.Lock()
+	if registration, ok := s.registrations[workerID]; ok && secretsEqual(token, registration.secret) {
+		registration.active = false
+	}
+	s.registrationsMu.Unlock()
+	return s.registry.UnregisterSession(workerID, session)
+}
+
 // NewGRPCServer builds a configured *grpc.Server with the JSON codec and ExecutionService.
 func NewGRPCServer(execSrv *ExecutionServer) *grpc.Server {
 	srv := grpc.NewServer(
@@ -204,6 +288,27 @@ func (s *ExecutionServer) RegisterWorker(
 	if req.WorkerID == "" {
 		return &WorkerRegistrationResponse{Accepted: false, RejectReason: "worker_id is required"}, nil
 	}
+	if req.TotalCPUCores <= 0 || req.TotalMemoryMB <= 0 {
+		return &WorkerRegistrationResponse{Accepted: false, RejectReason: "worker capacity must be positive"}, nil
+	}
+
+	secretBytes := make([]byte, 32)
+	if _, err := rand.Read(secretBytes); err != nil {
+		return nil, status.Errorf(codes.Internal, "generate worker session token: %v", err)
+	}
+	sessionToken := hex.EncodeToString(secretBytes)
+
+	s.registrationsMu.Lock()
+	if existing, ok := s.registrations[req.WorkerID]; ok && existing.active {
+		s.registrationsMu.Unlock()
+		return &WorkerRegistrationResponse{Accepted: false, RejectReason: "worker session already active"}, nil
+	}
+	if s.registrations == nil {
+		s.registrations = make(map[string]*workerRegistration)
+	}
+	s.registrations[req.WorkerID] = &workerRegistration{secret: sessionToken}
+	s.registrationsMu.Unlock()
+
 	s.registry.Register(&scheduler.WorkerSession{
 		WorkerID:      req.WorkerID,
 		Hostname:      req.Hostname,
@@ -216,6 +321,7 @@ func (s *ExecutionServer) RegisterWorker(
 	}
 	return &WorkerRegistrationResponse{
 		Accepted:            true,
+		SessionToken:        sessionToken,
 		HeartbeatIntervalMs: s.heartbeatMs,
 		LeaseTTLMs:          s.leaseTTLMs,
 	}, nil
@@ -227,7 +333,6 @@ func (s *ExecutionServer) EstablishSession(stream grpc.ServerStream) error {
 		return err
 	}
 	var sendMu sync.Mutex
-	var boundWorkerID string
 
 	sendMsg := func(msg CoordinatorMessageEnvelope) error {
 		sendMu.Lock()
@@ -235,21 +340,34 @@ func (s *ExecutionServer) EstablishSession(stream grpc.ServerStream) error {
 		return stream.SendMsg(&msg)
 	}
 
+	boundWorkerID, sessionToken, boundSession, err := s.beginWorkerSession(
+		ctx,
+		func(assign scheduler.TaskAssignment) error {
+			return sendMsg(CoordinatorMessageEnvelope{Lease: &assign})
+		},
+		func(order scheduler.TaskCancellationOrder) error {
+			return sendMsg(CoordinatorMessageEnvelope{Cancel: &order})
+		},
+	)
+	if err != nil {
+		return err
+	}
+
 	defer func() {
-		if boundWorkerID != "" {
-			orphaned := s.registry.Unregister(boundWorkerID)
-			for _, lease := range orphaned {
-				if err := s.manager.HandlePreemptedLease(context.Background(), lease); err != nil && s.logger != nil {
-					s.logger.Warn("failed to preempt orphaned lease",
-						slog.String("task_id", lease.TaskID),
-						slog.String("err", err.Error()))
-				}
-			}
-			if s.logger != nil {
-				s.logger.Info("worker session closed", slog.String("worker_id", boundWorkerID))
+		orphaned := s.endWorkerSession(boundWorkerID, sessionToken, boundSession)
+		for _, lease := range orphaned {
+			if err := s.manager.HandlePreemptedLease(context.Background(), lease); err != nil && s.logger != nil {
+				s.logger.Warn("failed to preempt orphaned lease",
+					slog.String("task_id", lease.TaskID),
+					slog.String("err", err.Error()))
 			}
 		}
+		if s.logger != nil {
+			s.logger.Info("worker session closed", slog.String("worker_id", boundWorkerID))
+		}
 	}()
+
+	s.manager.TriggerDispatch()
 
 	for {
 		var msg WorkerMessageEnvelope
@@ -260,23 +378,11 @@ func (s *ExecutionServer) EstablishSession(stream grpc.ServerStream) error {
 			return status.Errorf(codes.Internal, "recv worker message: %v", err)
 		}
 
-		if msg.WorkerID != "" && boundWorkerID == "" {
-			boundWorkerID = msg.WorkerID
-			s.registry.Register(&scheduler.WorkerSession{
-				WorkerID:      boundWorkerID,
-				TotalCPUCores: 4,
-				TotalMemoryMB: 8192,
-				PushAssignment: func(assign scheduler.TaskAssignment) error {
-					return sendMsg(CoordinatorMessageEnvelope{Lease: &assign})
-				},
-				PushCancellation: func(order scheduler.TaskCancellationOrder) error {
-					return sendMsg(CoordinatorMessageEnvelope{Cancel: &order})
-				},
-			})
-			s.manager.TriggerDispatch()
+		if msg.WorkerID != "" && msg.WorkerID != boundWorkerID {
+			return status.Errorf(codes.PermissionDenied, "worker_id does not match authenticated session")
 		}
 
-		if msg.Heartbeat != nil && boundWorkerID != "" {
+		if msg.Heartbeat != nil {
 			s.registry.RenewHeartbeat(
 				boundWorkerID,
 				msg.Heartbeat.AvailableCPUCores,
@@ -290,16 +396,45 @@ func (s *ExecutionServer) EstablishSession(stream grpc.ServerStream) error {
 		}
 
 		if msg.Completion != nil {
+			msg.Completion.WorkerID = boundWorkerID
 			if err := s.manager.HandleTaskReport(ctx, msg.Completion); err != nil && s.logger != nil {
-				s.logger.Warn("task report failed", slog.String("task_id", msg.Completion.TaskID), slog.String("err", err.Error()))
+				s.logger.Warn("task report failed",
+					slog.String("worker_id", boundWorkerID),
+					slog.String("task_id", msg.Completion.TaskID),
+					slog.String("err", err.Error()))
 			}
 		}
 	}
 }
 
+func (s *ExecutionServer) validateLeaseOwnership(workerID, leaseID, workflowID, taskID string) error {
+	if leaseID == "" {
+		return status.Error(codes.InvalidArgument, "lease_id is required")
+	}
+	lease, ok := s.registry.LeaseByID(leaseID)
+	if !ok {
+		return status.Error(codes.PermissionDenied, "lease is not active")
+	}
+	if lease.WorkerID != workerID {
+		return status.Error(codes.PermissionDenied, "lease is not owned by worker session")
+	}
+	if workflowID != "" && lease.WorkflowID != workflowID {
+		return status.Error(codes.PermissionDenied, "lease workflow does not match")
+	}
+	if taskID != "" && lease.TaskID != taskID {
+		return status.Error(codes.PermissionDenied, "lease task does not match")
+	}
+	return nil
+}
+
 // StreamTaskLogs receives client-streamed TaskLogChunk messages from workers.
 func (s *ExecutionServer) StreamTaskLogs(stream grpc.ServerStream) error {
-	if _, err := s.authenticate(stream.Context()); err != nil {
+	ctx, err := s.authenticate(stream.Context())
+	if err != nil {
+		return err
+	}
+	workerID, err := s.validateWorkerCredentials(ctx)
+	if err != nil {
 		return err
 	}
 	var count uint64
@@ -310,6 +445,9 @@ func (s *ExecutionServer) StreamTaskLogs(stream grpc.ServerStream) error {
 				return stream.SendMsg(&LogStreamAck{ReceivedChunks: count})
 			}
 			return status.Errorf(codes.Internal, "recv task log chunk: %v", err)
+		}
+		if err := s.validateLeaseOwnership(workerID, chunk.LeaseID, chunk.WorkflowID, chunk.TaskID); err != nil {
+			return err
 		}
 		if s.logs != nil {
 			s.logs.Append(&chunk)
