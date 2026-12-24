@@ -79,25 +79,28 @@ type CacheEvaluator interface {
 
 // Manager coordinates reactive in-memory DAG execution and worker task leasing.
 type Manager struct {
-	audit      extensions.AuditLogger
-	cacheEval  CacheEvaluator
-	repo       storage.Repository
-	registry   *Registry
-	runs       map[string]*workflowRun
-	dispatchCh chan struct{}
-	activeIDs  []string
-	leaseSeq   atomic.Uint64
-	mu         sync.RWMutex
+	audit       extensions.AuditLogger
+	cacheEval   CacheEvaluator
+	repo        storage.Repository
+	registry    *Registry
+	runs        map[string]*workflowRun
+	retryTimers map[string]*time.Timer
+	dispatchCh  chan struct{}
+	activeIDs   []string
+	leaseSeq    atomic.Uint64
+	retryMu     sync.Mutex
+	mu          sync.RWMutex
 }
 
 // NewManager creates a reactive Manager backed by the given Registry and AuditLogger.
 func NewManager(registry *Registry, audit extensions.AuditLogger, cacheEval CacheEvaluator) *Manager {
 	return &Manager{
-		registry:   registry,
-		audit:      audit,
-		cacheEval:  cacheEval,
-		runs:       make(map[string]*workflowRun),
-		dispatchCh: make(chan struct{}, 1024),
+		registry:    registry,
+		audit:       audit,
+		cacheEval:   cacheEval,
+		runs:        make(map[string]*workflowRun),
+		retryTimers: make(map[string]*time.Timer),
+		dispatchCh:  make(chan struct{}, 1024),
 	}
 }
 
@@ -680,6 +683,89 @@ func (m *Manager) checkWorkflowCompletion(ctx context.Context, run *workflowRun)
 			EventType:  "WORKFLOW_" + run.status,
 			WorkflowID: run.sub.WorkflowID,
 		})
+	}
+}
+
+func retryKey(workflowID string, nodeID graph.NodeID) string {
+	return fmt.Sprintf("%s|%d", workflowID, nodeID)
+}
+
+func retryBackoff(policy RetryPolicy, attempts int) time.Duration {
+	if attempts < 1 {
+		attempts = 1
+	}
+	initialMs := policy.BackoffInitialMs
+	if initialMs <= 0 {
+		initialMs = 1000
+	}
+	multiplier := policy.BackoffMultiplier
+	if multiplier < 1 {
+		multiplier = 2
+	}
+	delay := time.Duration(initialMs) * time.Millisecond
+	const maxBackoff = 30 * time.Second
+	for i := 1; i < attempts; i++ {
+		delay = time.Duration(float64(delay) * multiplier)
+		if delay >= maxBackoff {
+			return maxBackoff
+		}
+	}
+	if delay > maxBackoff {
+		return maxBackoff
+	}
+	return delay
+}
+
+func (m *Manager) scheduleRetry(run *workflowRun, nodeID graph.NodeID, delay time.Duration) {
+	if run == nil {
+		return
+	}
+	key := retryKey(run.sub.WorkflowID, nodeID)
+	m.retryMu.Lock()
+	if m.retryTimers == nil {
+		m.retryTimers = make(map[string]*time.Timer)
+	}
+	if existing, ok := m.retryTimers[key]; ok {
+		existing.Stop()
+	}
+	m.retryTimers[key] = time.AfterFunc(delay, func() {
+		m.retryDue(run, nodeID, key)
+	})
+	m.retryMu.Unlock()
+}
+
+func (m *Manager) retryDue(run *workflowRun, nodeID graph.NodeID, key string) {
+	m.retryMu.Lock()
+	delete(m.retryTimers, key)
+	m.retryMu.Unlock()
+
+	m.mu.RLock()
+	active := run != nil && m.runs[run.sub.WorkflowID] == run && run.status == "RUNNING"
+	m.mu.RUnlock()
+	if !active {
+		return
+	}
+	if err := run.state.Requeue(nodeID); err != nil {
+		if !errors.Is(err, graph.ErrInvalidTransition) {
+			slog.Error("requeue task after retry backoff",
+				"workflow_id", run.sub.WorkflowID,
+				"node_id", nodeID,
+				"err", err)
+		}
+		return
+	}
+	m.TriggerDispatch()
+}
+
+func (m *Manager) stopRetryTimersForWorkflow(workflowID string) {
+	prefix := workflowID + "|"
+	m.retryMu.Lock()
+	defer m.retryMu.Unlock()
+	for key, timer := range m.retryTimers {
+		if len(key) >= len(prefix) && key[:len(prefix)] == prefix {
+			timer.Stop()
+			delete(m.retryTimers, key)
+		}
 	}
 }
 
