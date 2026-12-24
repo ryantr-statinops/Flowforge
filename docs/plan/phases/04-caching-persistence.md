@@ -4,7 +4,7 @@
 
 The objective of **Phase 04** is to eliminate duplicate computations and guarantee state durability across coordinator restarts:
 1. Implement the Merkle DAG cryptographic hasher in Go to compute deterministic task hashes.
-2. Build the database state engine supporting SQLite (standalone) and PostgreSQL (distributed).
+2. Build the database state engine supporting a zero-CGo file WAL (standalone) and PostgreSQL (distributed).
 3. Implement the S3/MinIO content-addressed artifact mover to stream, store, and deduplicate task outputs.
 4. Build the CLI failure inspector and replay utility (`flowforge replay --run-id <ID> --inspect`).
 
@@ -18,9 +18,8 @@ engine/
 │   ├── cache/
 │   │   ├── hasher.go             # Merkle DAG cryptographic hash calculator
 │   │   └── registry.go           # In-memory + persistent cache lookup table
-│   ├── state/
-│   │   ├── db.go                 # Database interface definition
-│   │   ├── sqlite.go             # SQLite driver implementation
+│   ├── storage/
+│   │   ├── repo.go               # Repository interface and FileWALStore
 │   │   └── postgres.go           # PostgreSQL driver implementation
 │   └── storage/
 │       ├── storage.go            # Artifact storage interface (Put, Get, Exists)

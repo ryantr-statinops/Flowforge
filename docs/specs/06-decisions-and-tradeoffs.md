@@ -18,7 +18,7 @@ Flowforge maintains the active execution DAG in-memory within the Go Coordinator
 ### Consequences & Trade-offs
 * **Positive:** Scheduling latency drops from seconds to under 10 milliseconds (< 10ms).
 * **Positive:** Massive reduction in database I/O overhead under heavy parallel workloads.
-* **Negative:** Coordinator restarts require re-hydrating the in-memory graph from persistent storage. We mitigate this by checkpointing task state transitions atomically in SQLite/PostgreSQL.
+* **Negative:** Coordinator restarts require re-hydrating the in-memory graph from persistent storage. We mitigate this by checkpointing task state transitions atomically in a local JSONL WAL (standalone) or PostgreSQL (cluster).
 
 ---
 
@@ -30,7 +30,7 @@ Running Airflow requires orchestrating at least four discrete components: Webser
 ### Decision
 The Flowforge Coordinator is built as a single compiled Go binary containing the Ingestion API, In-Memory Graph, Reactive Scheduler, and Lease Manager:
 * No external message broker (Redis or RabbitMQ) is required; task leasing is handled directly in-process.
-* Standalone execution uses embedded SQLite; distributed clusters connect to a central PostgreSQL database.
+* Standalone execution uses a zero-CGo append-only JSONL WAL; distributed clusters connect to a central PostgreSQL database.
 
 ### Consequences & Trade-offs
 * **Positive:** Idle memory consumption stays under 50 MB RAM (a 98% reduction compared to Airflow).

@@ -9,7 +9,7 @@ This document outlines the step-by-step instructions for establishing a local de
 Flowforge is developed and verified on Linux (Ubuntu 22.04+, Debian 12+, Arch Linux) and macOS (Darwin ARM64 / Apple Silicon). Windows is supported via WSL2 (Windows Subsystem for Linux).
 
 Required toolchains:
-* **Go:** version `1.23` or newer
+* **Go:** version `1.26` or newer
 * **Python:** version `3.12` or newer
 * **Protocol Buffers:** `protoc` version `25.0+`
 * **Git:** version `2.40+`
@@ -89,7 +89,7 @@ Flowforge uses gRPC for high-speed, multiplexed communication between the Go Coo
   ```
 
 ### 4.2 Rebuilding Protobuf Stubs
-To regenerate Go and Python gRPC stubs from `engine/api/proto/execution.proto`:
+The canonical contract is `proto/flowforge/v1/engine.proto`. The Go server currently uses a JSON codec over gRPC; regenerate stubs only if you change that workflow:
 
 ```bash
 # Generate Go code
@@ -110,8 +110,8 @@ python3 -m grpc_tools.protoc -I engine/api/proto \
 
 Flowforge supports two persistence backends:
 
-1. **SQLite (Default for Local Development):**
-   * Built-in and zero-configuration. The database file is created automatically at `./flowforge_dev.db`.
+1. **File WAL (Default for Local Development):**
+   * Zero-configuration standalone mode. The coordinator writes `flowforge.wal.jsonl` under `FLOWFORGE_ARTIFACT_DIR` (default `.flowforge/artifacts`).
 2. **PostgreSQL (Optional for Cluster Emulation):**
    * You can spin up a local PostgreSQL 16 container via Docker:
      ```bash
@@ -121,9 +121,10 @@ Flowforge supports two persistence backends:
        -e POSTGRES_PASSWORD=flowforge_secret \
        -p 5432:5432 -d postgres:16-alpine
      ```
-   * Set the connection string environment variable:
+   * Set the driver and connection string environment variables:
      ```bash
-     export FLOWFORGE_DATABASE_URL="postgres://flowforge:flowforge_secret@localhost:5432/flowforge?sslmode=disable"
+     export FLOWFORGE_DB_DRIVER=postgres
+     export FLOWFORGE_DB_DSN="postgres://flowforge:flowforge_secret@localhost:5432/flowforge?sslmode=disable"
      ```
 
 ---

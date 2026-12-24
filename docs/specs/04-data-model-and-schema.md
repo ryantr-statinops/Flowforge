@@ -1,8 +1,8 @@
 # 04 - Data Model & Schemas
 
-## 1. Relational Database Schema (PostgreSQL / SQLite)
+## 1. Relational Database Schema (PostgreSQL; standalone mode uses FileWALStore)
 
-Flowforge stores persistent cluster state and execution history in a relational database. It supports SQLite for standalone local mode and PostgreSQL for distributed production clusters.
+Flowforge stores persistent cluster state and execution history in PostgreSQL for distributed mode. In standalone mode, the coordinator uses a zero-CGo append-only JSONL write-ahead log (`flowforge.wal.jsonl`) that records `WorkflowRecord` and `TaskCheckpoint` entries. The schema below is the canonical PostgreSQL schema; the coordinator currently persists workflow and task checkpoint records.
 
 ```sql
 -- Workflows table: Tracks submitted workflow specifications and global lifecycle

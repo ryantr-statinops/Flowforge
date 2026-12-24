@@ -68,7 +68,7 @@ Traditional orchestrators impose a severe scheduling latency penalty between con
 | **Core Language** | Python | Python | Go / Java / TS | **Go (Engine) + Python (SDK)** |
 | **Scheduling Latency** | 2s – 10s (poll-driven) | 500ms – 2s | < 50ms | **< 10ms (event-driven gRPC)** |
 | **Control Plane Memory** | > 2 GB – 4 GB | > 1 GB – 2 GB | ~200 MB | **< 50 MB (single binary)** |
-| **Infrastructure Deps** | DB + Redis + Celery + Web | DB + Web + Daemons | DB + Elastic/Cassandra | **Single Binary + Embedded/Postgres** |
+| **Infrastructure Deps** | DB + Redis + Celery + Web | DB + Web + Daemons | DB + Elastic/Cassandra | **Single Binary + File WAL/Postgres** |
 | **Content-Addressed Cache**| No | Partial (Asset keys) | No | **Built-in Merkle Hash Cache** |
 | **Critical-Path Priority** | Static priority only | Asset-based | No | **Dynamic DSA Critical Path** |
 | **Local Unit Testability** | Complex (Docker required) | Moderate | Complex | **In-process pytest runner** |
