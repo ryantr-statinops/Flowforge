@@ -116,3 +116,37 @@ func TestManagerLeaseExpirySchedulesRetry(t *testing.T) {
 		t.Fatalf("expected 1 completion and 2 dispatches, got %+v", finished)
 	}
 }
+
+func TestManagerLateReportAfterTerminalExpiryIsIgnored(t *testing.T) {
+	reg := NewRegistry(15 * time.Second)
+	mgr := NewManager(reg, nil, nil)
+	ctx := context.Background()
+	wfID, first, _ := dispatchOneTask(t, mgr, reg, "wf_late_report", 1, 1)
+
+	mgr.handleExpiredLeases(ctx, time.Now().Add(2*time.Second))
+
+	snap, ok := mgr.GetWorkflow(wfID)
+	if !ok || snap.Status != "FAILED" || snap.Tasks[0].Status != "FAILED" || snap.Tasks[0].Attempts != 1 {
+		t.Fatalf("expected terminally failed workflow after expiry, got %+v (ok=%v)", snap, ok)
+	}
+
+	// The worker finally reports SUCCESS for the expired lease. The report
+	// must be ignored without error and must not resurrect the task.
+	if err := mgr.HandleTaskReport(ctx, &TaskReport{
+		LeaseID:      first.LeaseID,
+		WorkerID:     "w1",
+		TaskID:       "t1",
+		Status:       "SUCCESS",
+		OutputArtifacts: map[string]string{"late": "result"},
+	}); err != nil {
+		t.Fatalf("late report after terminal expiry must be ignored, got error: %v", err)
+	}
+
+	snap, ok = mgr.GetWorkflow(wfID)
+	if !ok || snap.Status != "FAILED" || snap.Tasks[0].Status != "FAILED" || snap.Tasks[0].Attempts != 1 {
+		t.Fatalf("late report changed terminal state: %+v (ok=%v)", snap, ok)
+	}
+	if metrics := mgr.MetricsSnapshot(); metrics.TasksCompleted != 0 || metrics.TasksFailed != 1 {
+		t.Fatalf("expected 0 completions and 1 terminal failure, got %+v", metrics)
+	}
+}
