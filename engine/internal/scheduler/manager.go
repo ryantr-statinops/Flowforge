@@ -704,20 +704,57 @@ func isTerminalNodeState(st graph.NodeState) bool {
 	}
 }
 
-// CancelWorkflow marks an active workflow as cancelled.
+// CancelWorkflow cancels an active workflow, notifies leased workers
+// (best-effort), releases their leases, and persists the terminal status.
 func (m *Manager) CancelWorkflow(ctx context.Context, workflowID string) error {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	run, ok := m.runs[workflowID]
 	if !ok {
+		m.mu.Unlock()
 		return fmt.Errorf("cancel workflow %q: %w", workflowID, ErrWorkflowNotFound)
+	}
+	if run.status != "RUNNING" {
+		m.mu.Unlock()
+		return nil
 	}
 	now := time.Now()
 	run.cancelled = true
 	run.status = "CANCELLED"
 	run.finishedAt = &now
+	repo := m.repo
+	m.mu.Unlock()
 
+	if run.state != nil {
+		run.state.CancelAll()
+	}
+	m.stopRetryTimersForWorkflow(workflowID)
+
+	for _, lease := range m.registry.LeasesByWorkflow(workflowID) {
+		if worker, exists := m.registry.WorkerByID(lease.WorkerID); exists && worker.PushCancellation != nil {
+			order := TaskCancellationOrder{
+				LeaseID:    lease.LeaseID,
+				WorkflowID: lease.WorkflowID,
+				TaskID:     lease.TaskID,
+				Reason:     "workflow cancelled",
+			}
+			if err := worker.PushCancellation(order); err != nil {
+				slog.Error("send task cancellation",
+					"workflow_id", workflowID,
+					"task_id", lease.TaskID,
+					"lease_id", lease.LeaseID,
+					"err", err)
+			}
+		}
+		m.registry.ReleaseLease(lease.LeaseID)
+	}
+
+	if repo != nil {
+		if err := repo.UpdateWorkflowStatus(ctx, workflowID, "CANCELLED", &now); err != nil {
+			slog.Error("persist cancelled workflow status",
+				"workflow_id", workflowID,
+				"err", err)
+		}
+	}
 	if m.audit != nil {
 		m.audit.LogEvent(ctx, &extensions.AuditEvent{
 			Timestamp:  now,

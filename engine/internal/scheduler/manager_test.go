@@ -810,3 +810,72 @@ func TestManagerCheckpointsCacheHitCompletions(t *testing.T) {
 		t.Fatalf("expected CACHED checkpoint, got %+v", cps)
 	}
 }
+
+func TestManagerCancelWorkflowReleasesLeasesAndIgnoresLateReport(t *testing.T) {
+	reg := NewRegistry(15 * time.Second)
+	mgr := NewManager(reg, nil, nil)
+	assigned := make(chan TaskAssignment, 1)
+	cancellations := make(chan TaskCancellationOrder, 1)
+	session := &WorkerSession{
+		WorkerID:       "w1",
+		TotalCPUCores:  4,
+		TotalMemoryMB:  4096,
+		PushAssignment: func(a TaskAssignment) error { assigned <- a; return nil },
+		PushCancellation: func(order TaskCancellationOrder) error {
+			cancellations <- order
+			return nil
+		},
+	}
+	reg.Register(session)
+
+	ctx := context.Background()
+	wfID, err := mgr.SubmitWorkflow(ctx, &WorkflowSubmission{
+		WorkflowID: "wf_cancel_running",
+		Name:       "cancel_running",
+		Version:    "1.0.0",
+		Tasks: []TaskSubmission{
+			{TaskID: "t1", Entrypoint: "m:t1", Resources: ResourceSpec{CPUCores: 1, MemoryMB: 64}},
+			{TaskID: "t2", Entrypoint: "m:t2", Dependencies: []string{"t1"}, Resources: ResourceSpec{CPUCores: 1, MemoryMB: 64}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("submit error: %v", err)
+	}
+	if dispatched := mgr.DispatchReady(ctx); dispatched != 1 {
+		t.Fatalf("expected one dispatch before cancel, got %d", dispatched)
+	}
+	assignment := <-assigned
+
+	if err := mgr.CancelWorkflow(ctx, wfID); err != nil {
+		t.Fatalf("cancel workflow error: %v", err)
+	}
+	select {
+	case order := <-cancellations:
+		if order.LeaseID != assignment.LeaseID || order.TaskID != "t1" || order.WorkflowID != wfID {
+			t.Fatalf("unexpected cancellation order: %+v", order)
+		}
+	default:
+		t.Fatal("expected a cancellation order for the running task")
+	}
+	if session.AvailableCPU != 4 || session.AvailableMemMB != 4096 || session.ActiveLeaseCount != 0 {
+		t.Fatalf("expected lease capacity to be restored, got %+v", session)
+	}
+
+	snap, ok := mgr.GetWorkflow(wfID)
+	if !ok || snap.Status != "CANCELLED" || len(snap.Tasks) != 2 || snap.Tasks[0].Status != "CANCELLED" || snap.Tasks[1].Status != "CANCELLED" {
+		t.Fatalf("unexpected cancelled snapshot: %+v (ok=%v)", snap, ok)
+	}
+
+	if err := mgr.HandleTaskReport(ctx, &TaskReport{
+		LeaseID:  assignment.LeaseID,
+		WorkerID: "w1",
+		TaskID:   "t1",
+		Status:   "SUCCESS",
+	}); err != nil {
+		t.Fatalf("late report after cancel should be ignored, got %v", err)
+	}
+	snap, ok = mgr.GetWorkflow(wfID)
+	if !ok || snap.Status != "CANCELLED" {
+		t.Fatalf("late report changed cancelled workflow: %+v (ok=%v)", snap, ok)
+	}
+}

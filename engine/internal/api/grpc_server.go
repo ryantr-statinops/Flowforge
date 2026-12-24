@@ -76,8 +76,9 @@ type HeartbeatAckPayload struct {
 
 // CoordinatorMessageEnvelope mirrors proto CoordinatorMessage.
 type CoordinatorMessageEnvelope struct {
-	Lease        *scheduler.TaskAssignment `json:"lease,omitempty"`
-	HeartbeatAck *HeartbeatAckPayload      `json:"heartbeat_ack,omitempty"`
+	Lease        *scheduler.TaskAssignment        `json:"lease,omitempty"`
+	Cancel       *scheduler.TaskCancellationOrder `json:"cancel,omitempty"`
+	HeartbeatAck *HeartbeatAckPayload             `json:"heartbeat_ack,omitempty"`
 }
 
 // ExecutionServer implements the flowforge.v1.ExecutionService gRPC service.
@@ -188,6 +189,9 @@ func (s *ExecutionServer) EstablishSession(stream grpc.ServerStream) error {
 				TotalMemoryMB: 8192,
 				PushAssignment: func(assign scheduler.TaskAssignment) error {
 					return sendMsg(CoordinatorMessageEnvelope{Lease: &assign})
+				},
+				PushCancellation: func(order scheduler.TaskCancellationOrder) error {
+					return sendMsg(CoordinatorMessageEnvelope{Cancel: &order})
 				},
 			})
 			s.manager.TriggerDispatch()
