@@ -266,7 +266,7 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 			}
 
 			if err := worker.PushAssignment(assignment); err != nil {
-				if _, released := m.registry.ReleaseLease(leaseID, taskRT.spec.Resources); !released {
+				if _, released := m.registry.ReleaseLease(leaseID); !released {
 					slog.Error("release lease after assignment push failure",
 						"workflow_id", run.sub.WorkflowID,
 						"task_id", taskRT.spec.TaskID,
@@ -319,7 +319,7 @@ func (m *Manager) HandleTaskReport(ctx context.Context, report *TaskReport) erro
 	}
 
 	taskRT := &targetRun.tasks[nodeID]
-	m.registry.ReleaseLease(report.LeaseID, taskRT.spec.Resources)
+	m.registry.ReleaseLease(report.LeaseID)
 
 	switch report.Status {
 	case "SUCCESS":
