@@ -29,6 +29,8 @@ services:
       GF_USERS_ALLOW_SIGN_UP: "false"
     volumes:
       - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./docs/assets/grafana-dashboard.json:/var/lib/grafana/dashboards/flowforge-dashboard.json:ro
 
 volumes:
   prometheus_data:
