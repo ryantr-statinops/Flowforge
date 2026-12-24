@@ -21,12 +21,44 @@ var (
 	ErrWorkflowNotFound = errors.New("workflow not found")
 	// ErrDuplicateWorkflow is returned when submitting a workflow ID that already exists.
 	ErrDuplicateWorkflow = errors.New("duplicate workflow id")
+	// ErrLeaseNotFound is returned when a task report references an unknown lease.
+	ErrLeaseNotFound = errors.New("lease not found")
+	// ErrLeaseMismatch is returned when a task report does not match its lease.
+	ErrLeaseMismatch = errors.New("lease mismatch")
+	// ErrInvalidWorkflowSubmission is returned when a workflow submission is invalid.
+	ErrInvalidWorkflowSubmission = errors.New("invalid workflow submission")
 )
 
 type taskRuntime struct {
 	errMsg   string
 	spec     TaskSubmission
 	attempts int
+	mu       sync.Mutex
+}
+
+func (rt *taskRuntime) incrementAttempts() int {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	rt.attempts++
+	return rt.attempts
+}
+
+func (rt *taskRuntime) recordError(message string) {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	rt.errMsg = message
+}
+
+func (rt *taskRuntime) setAttempts(attempts int) {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	rt.attempts = attempts
+}
+
+func (rt *taskRuntime) snapshot() (attempts int, errMessage string) {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.attempts, rt.errMsg
 }
 
 type workflowRun struct {
@@ -47,27 +79,57 @@ type CacheEvaluator interface {
 	Record(task *TaskSubmission, upstreamArtifacts, outputs map[string]string) string
 }
 
+const defaultMaxFinishedRuns = 1000
+
 // Manager coordinates reactive in-memory DAG execution and worker task leasing.
 type Manager struct {
-	audit      extensions.AuditLogger
-	cacheEval  CacheEvaluator
-	repo       storage.Repository
-	registry   *Registry
-	runs       map[string]*workflowRun
-	dispatchCh chan struct{}
-	activeIDs  []string
-	leaseSeq   atomic.Uint64
-	mu         sync.RWMutex
+	audit           extensions.AuditLogger
+	cacheEval       CacheEvaluator
+	repo            storage.Repository
+	registry        *Registry
+	runs            map[string]*workflowRun
+	pending         map[string]struct{}
+	retryTimers     map[string]*time.Timer
+	activeIDs       map[string]struct{}
+	dispatchCh      chan struct{}
+	finishedIDs     []string
+	leaseSeq        atomic.Uint64
+	maxFinishedRuns int
+	retryMu         sync.Mutex
+	mu              sync.RWMutex
 }
 
 // NewManager creates a reactive Manager backed by the given Registry and AuditLogger.
 func NewManager(registry *Registry, audit extensions.AuditLogger, cacheEval CacheEvaluator) *Manager {
 	return &Manager{
-		registry:   registry,
-		audit:      audit,
-		cacheEval:  cacheEval,
-		runs:       make(map[string]*workflowRun),
-		dispatchCh: make(chan struct{}, 1024),
+		registry:        registry,
+		audit:           audit,
+		cacheEval:       cacheEval,
+		runs:            make(map[string]*workflowRun),
+		pending:         make(map[string]struct{}),
+		retryTimers:     make(map[string]*time.Timer),
+		activeIDs:       make(map[string]struct{}),
+		dispatchCh:      make(chan struct{}, 1024),
+		maxFinishedRuns: defaultMaxFinishedRuns,
+	}
+}
+
+func (m *Manager) markFinishedLocked(workflowID string) {
+	delete(m.activeIDs, workflowID)
+	for _, finishedID := range m.finishedIDs {
+		if finishedID == workflowID {
+			return
+		}
+	}
+	m.finishedIDs = append(m.finishedIDs, workflowID)
+	limit := m.maxFinishedRuns
+	if limit <= 0 {
+		limit = defaultMaxFinishedRuns
+	}
+	for len(m.finishedIDs) > limit {
+		oldest := m.finishedIDs[0]
+		m.finishedIDs = m.finishedIDs[1:]
+		delete(m.runs, oldest)
 	}
 }
 
@@ -78,15 +140,111 @@ func (m *Manager) SetRepository(repo storage.Repository) {
 	m.repo = repo
 }
 
+func (m *Manager) repository() storage.Repository {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.repo
+}
+
+func cloneWorkflowSubmission(sub *WorkflowSubmission) *WorkflowSubmission {
+	if sub == nil {
+		return nil
+	}
+	clone := *sub
+	if sub.Tasks != nil {
+		clone.Tasks = make([]TaskSubmission, len(sub.Tasks))
+		for i := range sub.Tasks {
+			task := &sub.Tasks[i]
+			copied := *task
+			if task.Dependencies != nil {
+				copied.Dependencies = append([]string(nil), task.Dependencies...)
+			}
+			if task.DependencyInputs != nil {
+				copied.DependencyInputs = make(map[string]string, len(task.DependencyInputs))
+				for key, value := range task.DependencyInputs {
+					copied.DependencyInputs[key] = value
+				}
+			}
+			if task.Params != nil {
+				copied.Params = append(json.RawMessage(nil), task.Params...)
+			}
+			clone.Tasks[i] = copied
+		}
+	}
+	return &clone
+}
+
+func validateWorkflowSubmission(sub *WorkflowSubmission) error {
+	if sub == nil {
+		return fmt.Errorf("submit workflow: nil submission")
+	}
+	if sub.ConcurrencyLimit < 0 {
+		return fmt.Errorf("submit workflow %q: %w", sub.WorkflowID, ErrInvalidWorkflowSubmission)
+	}
+	for i := range sub.Tasks {
+		task := &sub.Tasks[i]
+		if task.Resources.CPUCores < 0 || task.Resources.MemoryMB < 0 {
+			return fmt.Errorf("submit workflow %q task %q resources: %w", sub.WorkflowID, task.TaskID, ErrInvalidWorkflowSubmission)
+		}
+		if task.RetryPolicy.BackoffInitialMs < 0 {
+			return fmt.Errorf("submit workflow %q task %q retry policy: %w", sub.WorkflowID, task.TaskID, ErrInvalidWorkflowSubmission)
+		}
+		if task.TimeoutSeconds < 0 || task.EstimatedDurationMs < 0 {
+			return fmt.Errorf("submit workflow %q task %q timing: %w", sub.WorkflowID, task.TaskID, ErrInvalidWorkflowSubmission)
+		}
+		if task.Operator != "" && task.Operator != "python_function" {
+			return fmt.Errorf("submit workflow %q task %q operator %q: %w", sub.WorkflowID, task.TaskID, task.Operator, ErrInvalidWorkflowSubmission)
+		}
+		dependencies := make(map[string]struct{}, len(task.Dependencies))
+		for _, dependency := range task.Dependencies {
+			dependencies[dependency] = struct{}{}
+		}
+		for input, dependency := range task.DependencyInputs {
+			if input == "" {
+				return fmt.Errorf("submit workflow %q task %q dependency input name: %w", sub.WorkflowID, task.TaskID, ErrInvalidWorkflowSubmission)
+			}
+			if _, ok := dependencies[dependency]; !ok {
+				return fmt.Errorf("submit workflow %q task %q dependency input %q: %w", sub.WorkflowID, task.TaskID, input, ErrInvalidWorkflowSubmission)
+			}
+		}
+	}
+	return nil
+}
+
+func normalizeTaskSubmission(task *TaskSubmission) {
+	if task.RetryPolicy.MaxAttempts <= 0 {
+		task.RetryPolicy.MaxAttempts = 1
+	}
+	if task.IsQualityGate {
+		task.RetryPolicy.MaxAttempts = 1
+	}
+	if task.RetryPolicy.BackoffInitialMs <= 0 {
+		task.RetryPolicy.BackoffInitialMs = 1000
+	}
+	if task.RetryPolicy.BackoffMultiplier < 1 {
+		task.RetryPolicy.BackoffMultiplier = 2
+	}
+}
+
 // SubmitWorkflow validates the DAG, builds its ExecutionState, and triggers immediate dispatch.
 func (m *Manager) SubmitWorkflow(ctx context.Context, sub *WorkflowSubmission) (string, error) {
-	if sub.WorkflowID == "" {
-		sub.WorkflowID = fmt.Sprintf("wf_%s_%d", sub.Name, time.Now().UnixNano())
+	if sub == nil {
+		return "", fmt.Errorf("submit workflow: %w", ErrInvalidWorkflowSubmission)
+	}
+	submission := cloneWorkflowSubmission(sub)
+	if submission.WorkflowID == "" {
+		submission.WorkflowID = fmt.Sprintf("wf_%s_%d", submission.Name, time.Now().UnixNano())
+	}
+	if err := validateWorkflowSubmission(submission); err != nil {
+		return "", err
+	}
+	for i := range submission.Tasks {
+		normalizeTaskSubmission(&submission.Tasks[i])
 	}
 
-	specs := make([]graph.NodeSpec, len(sub.Tasks))
-	for i := range sub.Tasks {
-		t := &sub.Tasks[i]
+	specs := make([]graph.NodeSpec, len(submission.Tasks))
+	for i := range submission.Tasks {
+		t := &submission.Tasks[i]
 		specs[i] = graph.NodeSpec{
 			ID:                  t.TaskID,
 			Dependencies:        t.Dependencies,
@@ -97,24 +255,20 @@ func (m *Manager) SubmitWorkflow(ctx context.Context, sub *WorkflowSubmission) (
 
 	dag, err := graph.BuildDAG(specs)
 	if err != nil {
-		return "", fmt.Errorf("submit workflow %q: %w", sub.WorkflowID, err)
+		return "", fmt.Errorf("submit workflow %q: %w", submission.WorkflowID, err)
 	}
 	state, err := graph.NewExecutionState(dag)
 	if err != nil {
-		return "", fmt.Errorf("submit workflow %q: %w", sub.WorkflowID, err)
+		return "", fmt.Errorf("submit workflow %q: %w", submission.WorkflowID, err)
 	}
 
-	tasks := make([]taskRuntime, len(sub.Tasks))
-	for i := range sub.Tasks {
-		t := &sub.Tasks[i]
-		if t.RetryPolicy.MaxAttempts <= 0 {
-			t.RetryPolicy.MaxAttempts = 1
-		}
-		tasks[i] = taskRuntime{spec: *t}
+	tasks := make([]taskRuntime, len(submission.Tasks))
+	for i := range submission.Tasks {
+		tasks[i] = taskRuntime{spec: submission.Tasks[i]}
 	}
 
 	run := &workflowRun{
-		sub:       *sub,
+		sub:       *submission,
 		dag:       dag,
 		state:     state,
 		tasks:     tasks,
@@ -124,44 +278,74 @@ func (m *Manager) SubmitWorkflow(ctx context.Context, sub *WorkflowSubmission) (
 	}
 
 	m.mu.Lock()
-	if _, exists := m.runs[sub.WorkflowID]; exists {
-		m.mu.Unlock()
-		return "", fmt.Errorf("submit workflow %q: %w", sub.WorkflowID, ErrDuplicateWorkflow)
+	if m.pending == nil {
+		m.pending = make(map[string]struct{})
 	}
-	m.runs[sub.WorkflowID] = run
-	m.activeIDs = append(m.activeIDs, sub.WorkflowID)
+	if _, exists := m.runs[submission.WorkflowID]; exists {
+		m.mu.Unlock()
+		return "", fmt.Errorf("submit workflow %q: %w", submission.WorkflowID, ErrDuplicateWorkflow)
+	}
+	if _, exists := m.pending[submission.WorkflowID]; exists {
+		m.mu.Unlock()
+		return "", fmt.Errorf("submit workflow %q: %w", submission.WorkflowID, ErrDuplicateWorkflow)
+	}
+	m.pending[submission.WorkflowID] = struct{}{}
 	repo := m.repo
 	m.mu.Unlock()
 
+	cancelPending := func() {
+		m.mu.Lock()
+		delete(m.pending, submission.WorkflowID)
+		m.mu.Unlock()
+	}
+
 	if repo != nil {
-		rawSpec, err := json.Marshal(sub)
+		rawSpec, err := json.Marshal(submission)
 		if err != nil {
-			return "", fmt.Errorf("marshal workflow %q: %w", sub.WorkflowID, err)
+			cancelPending()
+			return "", fmt.Errorf("marshal workflow %q: %w", submission.WorkflowID, err)
 		}
 		if err := repo.SaveWorkflow(ctx, &storage.WorkflowRecord{
-			WorkflowID:   sub.WorkflowID,
-			Name:         sub.Name,
-			Version:      sub.Version,
-			PartitionKey: sub.Metadata.PartitionKey,
+			WorkflowID:   submission.WorkflowID,
+			Name:         submission.Name,
+			Version:      submission.Version,
+			PartitionKey: submission.Metadata.PartitionKey,
 			Status:       "RUNNING",
 			RawSpecJSON:  string(rawSpec),
 			CreatedAt:    run.createdAt,
 		}); err != nil {
-			return "", fmt.Errorf("persist workflow %q: %w", sub.WorkflowID, err)
+			cancelPending()
+			return "", fmt.Errorf("persist workflow %q: %w", submission.WorkflowID, err)
 		}
 	}
+
+	m.mu.Lock()
+	delete(m.pending, submission.WorkflowID)
+	if _, exists := m.runs[submission.WorkflowID]; exists {
+		m.mu.Unlock()
+		return "", fmt.Errorf("submit workflow %q: %w", submission.WorkflowID, ErrDuplicateWorkflow)
+	}
+	m.runs[submission.WorkflowID] = run
+	if m.activeIDs == nil {
+		m.activeIDs = make(map[string]struct{})
+	}
+	m.activeIDs[submission.WorkflowID] = struct{}{}
+	m.mu.Unlock()
 
 	if m.audit != nil {
 		m.audit.LogEvent(ctx, &extensions.AuditEvent{
 			Timestamp:  time.Now(),
 			EventType:  "WORKFLOW_SUBMITTED",
-			WorkflowID: sub.WorkflowID,
-			Detail:     sub.Name,
+			WorkflowID: submission.WorkflowID,
+			Detail:     submission.Name,
 		})
 	}
 
+	if run.state.IsDone() {
+		m.checkWorkflowCompletion(ctx, run)
+	}
 	m.TriggerDispatch()
-	return sub.WorkflowID, nil
+	return submission.WorkflowID, nil
 }
 
 // TriggerDispatch signals the reactive dispatcher without blocking.
@@ -193,7 +377,7 @@ func (m *Manager) RunLoop(ctx context.Context) {
 func (m *Manager) DispatchReady(ctx context.Context) int {
 	m.mu.RLock()
 	active := make([]*workflowRun, 0, len(m.activeIDs))
-	for _, id := range m.activeIDs {
+	for id := range m.activeIDs {
 		if r, ok := m.runs[id]; ok && r.status == "RUNNING" {
 			active = append(active, r)
 		}
@@ -226,10 +410,36 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 							"task_id", taskRT.spec.TaskID,
 							"err", err)
 					} else {
+						if repo := m.repository(); repo != nil {
+							attempts, errMessage := taskRT.snapshot()
+							if err := repo.SaveTaskCheckpoint(ctx, &storage.TaskCheckpoint{
+								WorkflowID:      run.sub.WorkflowID,
+								TaskID:          taskRT.spec.TaskID,
+								Status:          "CACHED",
+								Attempts:        attempts,
+								ErrorMessage:    errMessage,
+								OutputArtifacts: outputs,
+							}); err != nil {
+								slog.Error("save cache-hit checkpoint",
+									"workflow_id", run.sub.WorkflowID,
+									"task_id", taskRT.spec.TaskID,
+									"err", err)
+							}
+						}
 						m.checkWorkflowCompletion(ctx, run)
 					}
 					continue
 				}
+			}
+
+			if run.sub.ConcurrencyLimit > 0 && m.registry.ActiveLeaseCount(run.sub.WorkflowID) >= run.sub.ConcurrencyLimit {
+				if err := m.requeuePoppedNode(run, nodeID); err != nil {
+					slog.Error("requeue popped node at workflow concurrency limit",
+						"workflow_id", run.sub.WorkflowID,
+						"node_id", nodeID,
+						"err", err)
+				}
+				break
 			}
 
 			leaseID := "lease_" + strconv.FormatUint(m.leaseSeq.Add(1), 10)
@@ -238,6 +448,9 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 				WorkflowID: run.sub.WorkflowID,
 				TaskID:     taskRT.spec.TaskID,
 				NodeID:     nodeID,
+			}
+			if taskRT.spec.TimeoutSeconds > 0 {
+				lease.ExpiresAt = time.Now().Add(time.Duration(taskRT.spec.TimeoutSeconds) * time.Second)
 			}
 
 			worker, acquired := m.registry.AcquireWorker(lease, taskRT.spec.Resources)
@@ -253,7 +466,6 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 				break
 			}
 
-			taskRT.attempts++
 			assignment := TaskAssignment{
 				LeaseID:               leaseID,
 				WorkflowID:            run.sub.WorkflowID,
@@ -266,7 +478,7 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 			}
 
 			if err := worker.PushAssignment(assignment); err != nil {
-				if _, released := m.registry.ReleaseLease(leaseID, taskRT.spec.Resources); !released {
+				if _, released := m.registry.ReleaseLease(leaseID); !released {
 					slog.Error("release lease after assignment push failure",
 						"workflow_id", run.sub.WorkflowID,
 						"task_id", taskRT.spec.TaskID,
@@ -282,6 +494,7 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 				// spin if the worker stream remains unavailable.
 				break
 			}
+			taskRT.incrementAttempts()
 			dispatched++
 		}
 	}
@@ -300,32 +513,125 @@ func (m *Manager) requeuePoppedNode(run *workflowRun, nodeID graph.NodeID) error
 
 // HandleTaskReport processes a worker's completion or failure report and triggers downstream dispatch.
 func (m *Manager) HandleTaskReport(ctx context.Context, report *TaskReport) error {
-	m.mu.RLock()
-	var targetRun *workflowRun
-	var nodeID graph.NodeID
-	var found bool
-	for _, r := range m.runs {
-		if id, ok := r.dag.Lookup(report.TaskID); ok && r.status == "RUNNING" {
-			targetRun = r
-			nodeID = id
-			found = true
-			break
+	return m.handleTaskReport(ctx, report, nil, false)
+}
+
+// HandlePreemptedLease requeues a task whose worker session has already been
+// removed from the registry (for example after a gRPC stream disconnect).
+func (m *Manager) HandlePreemptedLease(ctx context.Context, lease *Lease) error {
+	if lease == nil {
+		return fmt.Errorf("handle preempted lease: %w", ErrLeaseMismatch)
+	}
+	cp := *lease
+	report := &TaskReport{
+		LeaseID:      cp.LeaseID,
+		WorkflowID:   cp.WorkflowID,
+		WorkerID:     cp.WorkerID,
+		TaskID:       cp.TaskID,
+		Status:       "PREEMPTED",
+		ErrorMessage: "worker disconnected",
+	}
+	return m.handleTaskReport(ctx, report, &cp, true)
+}
+
+func (m *Manager) handleExpiredLease(ctx context.Context, lease *Lease) error {
+	if lease == nil {
+		return fmt.Errorf("handle expired lease: %w", ErrLeaseMismatch)
+	}
+	cp := *lease
+	errorMessage := "worker lease expired"
+	if cp.TimedOut {
+		errorMessage = "task timed out"
+	}
+	report := &TaskReport{
+		LeaseID:      cp.LeaseID,
+		WorkflowID:   cp.WorkflowID,
+		WorkerID:     cp.WorkerID,
+		TaskID:       cp.TaskID,
+		Status:       "FAILED",
+		ErrorMessage: errorMessage,
+	}
+	return m.handleTaskReport(ctx, report, &cp, true)
+}
+
+func (m *Manager) handleTaskReport(
+	ctx context.Context,
+	report *TaskReport,
+	leaseSnapshot *Lease,
+	leaseAlreadyReleased bool,
+) error {
+	if report == nil {
+		return fmt.Errorf("handle task report: nil report")
+	}
+
+	lease := leaseSnapshot
+	if lease == nil {
+		if report.LeaseID == "" {
+			return fmt.Errorf("handle task report %q: %w", report.TaskID, ErrLeaseNotFound)
 		}
+		found, ok := m.registry.LeaseByID(report.LeaseID)
+		if !ok {
+			return m.handleUnknownLeaseReport(report)
+		}
+		lease = found
 	}
+	if report.TaskID != "" && report.TaskID != lease.TaskID {
+		return fmt.Errorf("handle task report %q for lease %q: %w", report.TaskID, lease.LeaseID, ErrLeaseMismatch)
+	}
+	if report.WorkflowID != "" && report.WorkflowID != lease.WorkflowID {
+		return fmt.Errorf("handle task report for workflow %q with lease %q: %w", report.WorkflowID, lease.LeaseID, ErrLeaseMismatch)
+	}
+	if report.WorkerID != "" && report.WorkerID != lease.WorkerID {
+		return fmt.Errorf("handle task report from worker %q with lease %q: %w", report.WorkerID, lease.LeaseID, ErrLeaseMismatch)
+	}
+	taskID := lease.TaskID
+
+	m.mu.RLock()
+	targetRun := m.runs[lease.WorkflowID]
 	m.mu.RUnlock()
-
-	if !found {
-		return fmt.Errorf("handle task report %q: %w", report.TaskID, ErrWorkflowNotFound)
+	if targetRun == nil {
+		if !leaseAlreadyReleased {
+			m.registry.ReleaseLease(lease.LeaseID)
+		}
+		return fmt.Errorf("handle task report %q: %w", taskID, ErrWorkflowNotFound)
+	}
+	if int(lease.NodeID) >= len(targetRun.tasks) {
+		if !leaseAlreadyReleased {
+			m.registry.ReleaseLease(lease.LeaseID)
+		}
+		return fmt.Errorf("handle task report %q for lease %q: %w", taskID, lease.LeaseID, ErrLeaseMismatch)
 	}
 
+	nodeID := lease.NodeID
 	taskRT := &targetRun.tasks[nodeID]
-	m.registry.ReleaseLease(report.LeaseID, taskRT.spec.Resources)
+	if !leaseAlreadyReleased {
+		m.registry.ReleaseLease(lease.LeaseID)
+	}
+
+	m.mu.RLock()
+	runStatus := targetRun.status
+	m.mu.RUnlock()
+	if runStatus != "RUNNING" {
+		return nil
+	}
+
+	nodeStatus, err := targetRun.state.NodeStatus(nodeID)
+	if err != nil {
+		return fmt.Errorf("read task state for report %q: %w", taskID, err)
+	}
+	switch nodeStatus {
+	case graph.StateCompleted, graph.StateCached, graph.StateFailed, graph.StateCancelled:
+		return nil
+	case graph.StateRunning:
+	default:
+		return fmt.Errorf("handle task report %q from state %d: %w", taskID, nodeStatus, graph.ErrInvalidTransition)
+	}
 
 	switch report.Status {
 	case "SUCCESS":
 		if len(report.OutputArtifacts) > 0 {
 			m.mu.Lock()
-			targetRun.artifacts[report.TaskID] = report.OutputArtifacts
+			targetRun.artifacts[taskID] = report.OutputArtifacts
 			m.mu.Unlock()
 		}
 		if m.cacheEval != nil && taskRT.spec.CachePolicy.Enabled {
@@ -333,10 +639,16 @@ func (m *Manager) HandleTaskReport(ctx context.Context, report *TaskReport) erro
 			m.cacheEval.Record(&taskRT.spec, upArts, report.OutputArtifacts)
 		}
 		if _, err := targetRun.state.MarkCompleted(nodeID, false); err != nil {
+			if errors.Is(err, graph.ErrInvalidTransition) {
+				return nil
+			}
 			return fmt.Errorf("mark completed: %w", err)
 		}
 	case "PREEMPTED":
 		if err := targetRun.state.Requeue(nodeID); err != nil {
+			if errors.Is(err, graph.ErrInvalidTransition) {
+				return nil
+			}
 			return fmt.Errorf("requeue preempted task: %w", err)
 		}
 		if m.audit != nil {
@@ -344,29 +656,50 @@ func (m *Manager) HandleTaskReport(ctx context.Context, report *TaskReport) erro
 				Timestamp:  time.Now(),
 				EventType:  "TASK_PREEMPTED",
 				WorkflowID: targetRun.sub.WorkflowID,
-				TaskID:     report.TaskID,
+				TaskID:     taskID,
 			})
 		}
 		m.TriggerDispatch()
 		return nil
 	default:
-		taskRT.errMsg = report.ErrorMessage
+		taskRT.recordError(report.ErrorMessage)
+		attempts, _ := taskRT.snapshot()
+		if shouldRetry(&taskRT.spec, attempts) {
+			if repo := m.repository(); repo != nil {
+				if err := repo.SaveTaskCheckpoint(ctx, &storage.TaskCheckpoint{
+					WorkflowID:      targetRun.sub.WorkflowID,
+					TaskID:          taskID,
+					Status:          "RUNNING",
+					Attempts:        attempts,
+					ErrorMessage:    report.ErrorMessage,
+					OutputArtifacts: report.OutputArtifacts,
+				}); err != nil {
+					return fmt.Errorf("save retry checkpoint: %w", err)
+				}
+			}
+			m.scheduleRetry(targetRun, nodeID, retryBackoff(taskRT.spec.RetryPolicy, attempts))
+			return nil
+		}
 		if _, err := targetRun.state.MarkFailed(nodeID); err != nil {
+			if errors.Is(err, graph.ErrInvalidTransition) {
+				return nil
+			}
 			return fmt.Errorf("mark failed: %w", err)
 		}
 	}
 
-	if m.repo != nil {
+	if repo := m.repository(); repo != nil {
 		st := "COMPLETED"
 		if report.Status != "SUCCESS" {
 			st = "FAILED"
 		}
-		if err := m.repo.SaveTaskCheckpoint(ctx, &storage.TaskCheckpoint{
+		attempts, errMessage := taskRT.snapshot()
+		if err := repo.SaveTaskCheckpoint(ctx, &storage.TaskCheckpoint{
 			WorkflowID:      targetRun.sub.WorkflowID,
-			TaskID:          report.TaskID,
+			TaskID:          taskID,
 			Status:          st,
-			Attempts:        taskRT.attempts,
-			ErrorMessage:    taskRT.errMsg,
+			Attempts:        attempts,
+			ErrorMessage:    errMessage,
 			OutputArtifacts: report.OutputArtifacts,
 		}); err != nil {
 			return fmt.Errorf("save task checkpoint: %w", err)
@@ -378,20 +711,110 @@ func (m *Manager) HandleTaskReport(ctx context.Context, report *TaskReport) erro
 	return nil
 }
 
-// CancelWorkflow marks an active workflow as cancelled.
+func (m *Manager) handleUnknownLeaseReport(report *TaskReport) error {
+	if m.isTerminalReport(report) {
+		return nil
+	}
+	return fmt.Errorf("handle task report %q lease %q: %w", report.TaskID, report.LeaseID, ErrLeaseNotFound)
+}
+
+func (m *Manager) isTerminalReport(report *TaskReport) bool {
+	if report.TaskID == "" {
+		return false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if report.WorkflowID != "" {
+		run := m.runs[report.WorkflowID]
+		if run == nil || run.dag == nil || run.state == nil {
+			return false
+		}
+		id, ok := run.dag.Lookup(report.TaskID)
+		if !ok {
+			return false
+		}
+		st, err := run.state.NodeStatus(id)
+		return err == nil && isTerminalNodeState(st)
+	}
+	found := false
+	for _, run := range m.runs {
+		if run == nil || run.dag == nil || run.state == nil {
+			continue
+		}
+		id, ok := run.dag.Lookup(report.TaskID)
+		if !ok {
+			continue
+		}
+		found = true
+		st, err := run.state.NodeStatus(id)
+		if err != nil || !isTerminalNodeState(st) {
+			return false
+		}
+	}
+	return found
+}
+
+func isTerminalNodeState(st graph.NodeState) bool {
+	switch st {
+	case graph.StateCompleted, graph.StateCached, graph.StateFailed, graph.StateCancelled:
+		return true
+	default:
+		return false
+	}
+}
+
+// CancelWorkflow cancels an active workflow, notifies leased workers
+// (best-effort), releases their leases, and persists the terminal status.
 func (m *Manager) CancelWorkflow(ctx context.Context, workflowID string) error {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	run, ok := m.runs[workflowID]
 	if !ok {
+		m.mu.Unlock()
 		return fmt.Errorf("cancel workflow %q: %w", workflowID, ErrWorkflowNotFound)
+	}
+	if run.status != "RUNNING" {
+		m.mu.Unlock()
+		return nil
 	}
 	now := time.Now()
 	run.cancelled = true
 	run.status = "CANCELLED"
 	run.finishedAt = &now
+	m.markFinishedLocked(workflowID)
+	repo := m.repo
+	m.mu.Unlock()
 
+	if run.state != nil {
+		run.state.CancelAll()
+	}
+	m.stopRetryTimersForWorkflow(workflowID)
+
+	for _, lease := range m.registry.LeasesByWorkflow(workflowID) {
+		if worker, exists := m.registry.WorkerByID(lease.WorkerID); exists && worker.PushCancellation != nil {
+			order := TaskCancellationOrder{
+				LeaseID:    lease.LeaseID,
+				WorkflowID: lease.WorkflowID,
+				TaskID:     lease.TaskID,
+				Reason:     "workflow cancelled",
+			}
+			if err := worker.PushCancellation(order); err != nil {
+				slog.Error("send task cancellation",
+					"workflow_id", workflowID,
+					"task_id", lease.TaskID,
+					"lease_id", lease.LeaseID,
+					"err", err)
+			}
+		}
+		m.registry.ReleaseLease(lease.LeaseID)
+	}
+
+	if repo != nil {
+		if err := repo.UpdateWorkflowStatus(ctx, workflowID, "CANCELLED", &now); err != nil {
+			slog.Error("persist cancelled workflow status",
+				"workflow_id", workflowID,
+				"err", err)
+		}
+	}
 	if m.audit != nil {
 		m.audit.LogEvent(ctx, &extensions.AuditEvent{
 			Timestamp:  now,
@@ -420,13 +843,14 @@ func (m *Manager) GetWorkflow(workflowID string) (*WorkflowSnapshot, bool) {
 			slog.Error("read node status", "workflow_id", run.sub.WorkflowID, "node_id", i, "err", err)
 			st = graph.StatePending
 		}
+		attempts, errMessage := tr.snapshot()
 		snapshots[i] = TaskSnapshot{
 			TaskID:       tr.spec.TaskID,
 			Entrypoint:   tr.spec.Entrypoint,
 			Params:       tr.spec.Params,
 			Status:       nodeStateString(st),
-			Attempts:     tr.attempts,
-			ErrorMessage: tr.errMsg,
+			Attempts:     attempts,
+			ErrorMessage: errMessage,
 		}
 	}
 
@@ -473,11 +897,15 @@ func (m *Manager) checkWorkflowCompletion(ctx context.Context, run *workflowRun)
 		}
 		run.finishedAt = &now
 		completedStatus = run.status
+		m.markFinishedLocked(run.sub.WorkflowID)
 	}
 	repo := m.repo
 	m.mu.Unlock()
 
-	if repo != nil && completedStatus != "" {
+	if completedStatus == "" {
+		return
+	}
+	if repo != nil {
 		if err := repo.UpdateWorkflowStatus(ctx, run.sub.WorkflowID, completedStatus, &now); err != nil {
 			slog.Error("update workflow status",
 				"workflow_id", run.sub.WorkflowID,
@@ -489,21 +917,110 @@ func (m *Manager) checkWorkflowCompletion(ctx context.Context, run *workflowRun)
 	if m.audit != nil {
 		m.audit.LogEvent(ctx, &extensions.AuditEvent{
 			Timestamp:  now,
-			EventType:  "WORKFLOW_" + run.status,
+			EventType:  "WORKFLOW_" + completedStatus,
 			WorkflowID: run.sub.WorkflowID,
 		})
+	}
+}
+
+func shouldRetry(spec *TaskSubmission, attempts int) bool {
+	if spec.IsQualityGate {
+		return false
+	}
+	maxAttempts := spec.RetryPolicy.MaxAttempts
+	if maxAttempts <= 0 {
+		maxAttempts = 1
+	}
+	return attempts < maxAttempts
+}
+
+func retryKey(workflowID string, nodeID graph.NodeID) string {
+	return fmt.Sprintf("%s|%d", workflowID, nodeID)
+}
+
+func retryBackoff(policy RetryPolicy, attempts int) time.Duration {
+	if attempts < 1 {
+		attempts = 1
+	}
+	initialMs := policy.BackoffInitialMs
+	if initialMs <= 0 {
+		initialMs = 1000
+	}
+	multiplier := policy.BackoffMultiplier
+	if multiplier < 1 {
+		multiplier = 2
+	}
+	delay := time.Duration(initialMs) * time.Millisecond
+	const maxBackoff = 30 * time.Second
+	for i := 1; i < attempts; i++ {
+		delay = time.Duration(float64(delay) * multiplier)
+		if delay >= maxBackoff {
+			return maxBackoff
+		}
+	}
+	if delay > maxBackoff {
+		return maxBackoff
+	}
+	return delay
+}
+
+func (m *Manager) scheduleRetry(run *workflowRun, nodeID graph.NodeID, delay time.Duration) {
+	if run == nil {
+		return
+	}
+	key := retryKey(run.sub.WorkflowID, nodeID)
+	m.retryMu.Lock()
+	if m.retryTimers == nil {
+		m.retryTimers = make(map[string]*time.Timer)
+	}
+	if existing, ok := m.retryTimers[key]; ok {
+		existing.Stop()
+	}
+	m.retryTimers[key] = time.AfterFunc(delay, func() {
+		m.retryDue(run, nodeID, key)
+	})
+	m.retryMu.Unlock()
+}
+
+func (m *Manager) retryDue(run *workflowRun, nodeID graph.NodeID, key string) {
+	m.retryMu.Lock()
+	delete(m.retryTimers, key)
+	m.retryMu.Unlock()
+
+	m.mu.RLock()
+	active := run != nil && m.runs[run.sub.WorkflowID] == run && run.status == "RUNNING"
+	m.mu.RUnlock()
+	if !active {
+		return
+	}
+	if err := run.state.Requeue(nodeID); err != nil {
+		if !errors.Is(err, graph.ErrInvalidTransition) {
+			slog.Error("requeue task after retry backoff",
+				"workflow_id", run.sub.WorkflowID,
+				"node_id", nodeID,
+				"err", err)
+		}
+		return
+	}
+	m.TriggerDispatch()
+}
+
+func (m *Manager) stopRetryTimersForWorkflow(workflowID string) {
+	prefix := workflowID + "|"
+	m.retryMu.Lock()
+	defer m.retryMu.Unlock()
+	for key, timer := range m.retryTimers {
+		if len(key) >= len(prefix) && key[:len(prefix)] == prefix {
+			timer.Stop()
+			delete(m.retryTimers, key)
+		}
 	}
 }
 
 func (m *Manager) handleExpiredLeases(ctx context.Context, now time.Time) {
 	expired := m.registry.ReapExpiredLeases(now)
 	for _, lease := range expired {
-		if err := m.HandleTaskReport(ctx, &TaskReport{
-			LeaseID:      lease.LeaseID,
-			TaskID:       lease.TaskID,
-			Status:       "FAILED",
-			ErrorMessage: "worker lease expired",
-		}); err != nil {
+		if err := m.handleExpiredLease(ctx, lease); err != nil {
 			slog.Error("handle expired lease",
 				"task_id", lease.TaskID,
 				"lease_id", lease.LeaseID,
@@ -550,8 +1067,14 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 	recovered := 0
 	for i := range workflows {
 		rec := &workflows[i]
+		if rec.Status != "" && rec.Status != "RUNNING" {
+			continue
+		}
 		var sub WorkflowSubmission
 		if err := json.Unmarshal([]byte(rec.RawSpecJSON), &sub); err != nil {
+			slog.Error("unmarshal workflow during recovery",
+				"workflow_id", rec.WorkflowID,
+				"err", err)
 			continue
 		}
 		specs := make([]graph.NodeSpec, len(sub.Tasks))
@@ -566,10 +1089,16 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 		}
 		dag, err := graph.BuildDAG(specs)
 		if err != nil {
+			slog.Error("build workflow DAG during recovery",
+				"workflow_id", rec.WorkflowID,
+				"err", err)
 			continue
 		}
 		state, err := graph.NewExecutionState(dag)
 		if err != nil {
+			slog.Error("build execution state during recovery",
+				"workflow_id", rec.WorkflowID,
+				"err", err)
 			continue
 		}
 
@@ -607,8 +1136,8 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 			if !ok {
 				continue
 			}
-			run.tasks[nid].attempts = cp.Attempts
-			run.tasks[nid].errMsg = cp.ErrorMessage
+			run.tasks[nid].setAttempts(cp.Attempts)
+			run.tasks[nid].recordError(cp.ErrorMessage)
 			if len(cp.OutputArtifacts) > 0 {
 				run.artifacts[taskKey] = cp.OutputArtifacts
 			}
@@ -630,13 +1159,34 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 			}
 		}
 
+		if run.status == "" {
+			run.status = "RUNNING"
+		}
+		if state.IsDone() {
+			if state.HasFailures() {
+				run.status = "FAILED"
+			} else {
+				run.status = "COMPLETED"
+			}
+			if run.finishedAt == nil {
+				now := time.Now()
+				run.finishedAt = &now
+			}
+		}
+		if run.status != "RUNNING" {
+			continue
+		}
+
 		m.mu.Lock()
-		m.runs[sub.WorkflowID] = run
-		if run.status == "RUNNING" {
-			m.activeIDs = append(m.activeIDs, sub.WorkflowID)
+		if _, exists := m.runs[sub.WorkflowID]; !exists {
+			m.runs[sub.WorkflowID] = run
+			if m.activeIDs == nil {
+				m.activeIDs = make(map[string]struct{})
+			}
+			m.activeIDs[sub.WorkflowID] = struct{}{}
+			recovered++
 		}
 		m.mu.Unlock()
-		recovered++
 	}
 
 	if recovered > 0 {

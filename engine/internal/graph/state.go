@@ -220,6 +220,25 @@ func (s *ExecutionState) MarkFailed(id NodeID) ([]NodeID, error) {
 	return cancelled, nil
 }
 
+// CancelAll transitions every non-terminal node to StateCancelled and returns
+// the cancelled node IDs. Ready heap entries for cancelled nodes are ignored
+// lazily by PopReady.
+func (s *ExecutionState) CancelAll() []NodeID {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	cancelled := make([]NodeID, 0, len(s.states))
+	for id, state := range s.states {
+		switch state {
+		case StatePending, StateReady, StateRunning:
+			s.states[id] = StateCancelled
+			s.terminalCount++
+			cancelled = append(cancelled, NodeID(id))
+		}
+	}
+	return cancelled
+}
+
 // NodeStatus returns the current lifecycle state of id.
 func (s *ExecutionState) NodeStatus(id NodeID) (NodeState, error) {
 	s.mu.RLock()

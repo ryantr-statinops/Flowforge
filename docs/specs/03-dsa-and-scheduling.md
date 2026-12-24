@@ -237,3 +237,34 @@ func (pq *TaskPriorityQueue) Pop() any {
 * **Push Operation:** $O(\log K)$ where $K$ is the number of currently ready tasks.
 * **Pop Next Task for Leased Worker:** $O(\log K)$.
 * **Result:** Guaranteed optimal prioritization of bottleneck tasks, shortening the total workflow makespan.
+
+---
+
+## 7. Execution Policies
+
+### 7.1 Retries
+
+- `RetryPolicy.MaxAttempts` is the total number of executions allowed for a task, including the first attempt.
+- An attempt is counted only after an assignment has been successfully pushed to a worker. Failed worker acquisition and failed assignment pushes do not consume attempts.
+- When a task reports `FAILED` (including lease expiry) and attempts remain, the task is requeued after a bounded backoff: `BackoffInitialMs * BackoffMultiplier^(attempts-1)`, capped at 30 seconds.
+- `PREEMPTED` does not consume the failure path: the task is requeued immediately.
+- Quality-gate tasks are fail-fast. They always run with one attempt and are never retried automatically.
+- Existing checkpoints with status `RUNNING` describe an attempt that is still in progress or waiting to retry; only `COMPLETED`, `CACHED`, and `FAILED` checkpoints are terminal during recovery.
+
+### 7.2 Timeouts
+
+- `TimeoutSeconds` defines a per-task deadline. The effective lease expiry is the earlier of the global lease TTL and the task deadline.
+- Lease expiry is reported to the scheduler as a failed attempt. It then follows the retry policy above; after the final attempt the task is marked `FAILED` and downstream dependents are cancelled.
+- The engine cannot forcibly terminate code already running inside a worker. Expiry releases the lease and makes late reports no-ops; worker-side cancellation is best-effort.
+
+### 7.3 Concurrency Limits
+
+- `WorkflowSubmission.ConcurrencyLimit` bounds the number of simultaneously active leases for one workflow.
+- A value of `0` means unlimited. Cache hits do not consume a lease slot.
+- A ready task that cannot dispatch because the workflow limit is reached returns to `READY` and is reconsidered on a later dispatch trigger.
+
+### 7.4 Report Ownership and Idempotency
+
+- A task report is applied through its lease. The lease is the source of truth for workflow, task, worker, and node identity.
+- Reports whose task, workflow, or worker do not match the lease are rejected with `ErrLeaseMismatch`.
+- Reports for unknown leases are rejected with `ErrLeaseNotFound`, unless the referenced task is already in a terminal state. Duplicate and late terminal reports are ignored without changing state or capacity.

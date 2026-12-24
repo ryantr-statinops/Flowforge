@@ -9,19 +9,23 @@ import (
 
 // Lease represents an active task execution lease granted to a worker.
 type Lease struct {
-	GrantedAt  time.Time
-	ExpiresAt  time.Time
-	LeaseID    string
-	WorkflowID string
-	WorkerID   string
-	TaskID     string
-	NodeID     graph.NodeID
+	GrantedAt    time.Time
+	ExpiresAt    time.Time
+	LeaseID      string
+	WorkflowID   string
+	WorkerID     string
+	TaskID       string
+	MemoryCostMB int64
+	NodeID       graph.NodeID
+	CPUCost      int32
+	TimedOut     bool
 }
 
 // WorkerSession represents a connected worker capable of receiving task leases.
 type WorkerSession struct {
 	LastHeartbeat    time.Time
 	PushAssignment   func(TaskAssignment) error
+	PushCancellation func(TaskCancellationOrder) error
 	WorkerID         string
 	Hostname         string
 	TotalMemoryMB    int64
@@ -56,11 +60,24 @@ func NewRegistry(leaseTTL time.Duration) *Registry {
 func (r *Registry) Register(session *WorkerSession) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if session.TotalCPUCores < 0 {
+		session.TotalCPUCores = 0
+	}
+	if session.TotalMemoryMB < 0 {
+		session.TotalMemoryMB = 0
+	}
 	if session.AvailableCPU <= 0 {
+		session.AvailableCPU = session.TotalCPUCores
+	} else if session.TotalCPUCores > 0 && session.AvailableCPU > session.TotalCPUCores {
 		session.AvailableCPU = session.TotalCPUCores
 	}
 	if session.AvailableMemMB <= 0 {
 		session.AvailableMemMB = session.TotalMemoryMB
+	} else if session.TotalMemoryMB > 0 && session.AvailableMemMB > session.TotalMemoryMB {
+		session.AvailableMemMB = session.TotalMemoryMB
+	}
+	if session.ActiveLeaseCount < 0 {
+		session.ActiveLeaseCount = 0
 	}
 	session.LastHeartbeat = time.Now()
 	r.workers[session.WorkerID] = session
@@ -94,9 +111,15 @@ func (r *Registry) RenewHeartbeat(workerID string, availCPU int32, availMem int6
 	now := time.Now()
 	w.LastHeartbeat = now
 	if availCPU > 0 {
+		if w.TotalCPUCores > 0 && availCPU > w.TotalCPUCores {
+			availCPU = w.TotalCPUCores
+		}
 		w.AvailableCPU = availCPU
 	}
 	if availMem > 0 {
+		if w.TotalMemoryMB > 0 && availMem > w.TotalMemoryMB {
+			availMem = w.TotalMemoryMB
+		}
 		w.AvailableMemMB = availMem
 	}
 
@@ -114,6 +137,14 @@ func (r *Registry) AcquireWorker(lease *Lease, req ResourceSpec) (*WorkerSession
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	cpuCost := req.CPUCores
+	if cpuCost <= 0 {
+		cpuCost = 1
+	}
+	memCost := req.MemoryMB
+	if memCost <= 0 {
+		memCost = 256
+	}
 	for _, w := range r.workers {
 		if w.PushAssignment == nil {
 			continue
@@ -121,34 +152,35 @@ func (r *Registry) AcquireWorker(lease *Lease, req ResourceSpec) (*WorkerSession
 		if req.GPURequired && !w.GPUAvailable {
 			continue
 		}
-		if req.CPUCores > 0 && w.AvailableCPU < req.CPUCores {
+		if w.AvailableCPU < cpuCost {
 			continue
 		}
-		if req.MemoryMB > 0 && w.AvailableMemMB < req.MemoryMB {
+		if w.AvailableMemMB < memCost {
 			continue
-		}
-		cpuCost := req.CPUCores
-		if cpuCost <= 0 {
-			cpuCost = 1
-		}
-		memCost := req.MemoryMB
-		if memCost <= 0 {
-			memCost = 256
 		}
 		w.AvailableCPU -= cpuCost
 		w.AvailableMemMB -= memCost
 		w.ActiveLeaseCount++
+		lease.CPUCost = cpuCost
+		lease.MemoryCostMB = memCost
 		lease.WorkerID = w.WorkerID
 		lease.GrantedAt = time.Now()
-		lease.ExpiresAt = lease.GrantedAt.Add(r.leaseTTL)
+		expiresAt := lease.GrantedAt.Add(r.leaseTTL)
+		lease.TimedOut = false
+		if !lease.ExpiresAt.IsZero() && lease.ExpiresAt.After(lease.GrantedAt) && lease.ExpiresAt.Before(expiresAt) {
+			expiresAt = lease.ExpiresAt
+			lease.TimedOut = true
+		}
+		lease.ExpiresAt = expiresAt
 		r.leases[lease.LeaseID] = lease
 		return w, true
 	}
 	return nil, false
 }
 
-// ReleaseLease removes a lease and restores the worker's available capacity.
-func (r *Registry) ReleaseLease(leaseID string, req ResourceSpec) (*Lease, bool) {
+// ReleaseLease removes a lease and restores the worker's available capacity
+// using the resource costs recorded when the lease was granted.
+func (r *Registry) ReleaseLease(leaseID string) (*Lease, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -157,29 +189,46 @@ func (r *Registry) ReleaseLease(leaseID string, req ResourceSpec) (*Lease, bool)
 		return nil, false
 	}
 	delete(r.leases, leaseID)
-
-	if w, exists := r.workers[lease.WorkerID]; exists {
-		cpuCost := req.CPUCores
-		if cpuCost <= 0 {
-			cpuCost = 1
-		}
-		memCost := req.MemoryMB
-		if memCost <= 0 {
-			memCost = 256
-		}
-		w.AvailableCPU += cpuCost
-		if w.AvailableCPU > w.TotalCPUCores {
-			w.AvailableCPU = w.TotalCPUCores
-		}
-		w.AvailableMemMB += memCost
-		if w.AvailableMemMB > w.TotalMemoryMB {
-			w.AvailableMemMB = w.TotalMemoryMB
-		}
-		if w.ActiveLeaseCount > 0 {
-			w.ActiveLeaseCount--
-		}
-	}
+	r.restoreLeaseCapacityLocked(lease)
 	return lease, true
+}
+
+// LeaseByID returns a copy of an active lease.
+func (r *Registry) LeaseByID(leaseID string) (*Lease, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	lease, ok := r.leases[leaseID]
+	if !ok {
+		return nil, false
+	}
+	cp := *lease
+	return &cp, true
+}
+
+func (r *Registry) restoreLeaseCapacityLocked(lease *Lease) {
+	w, exists := r.workers[lease.WorkerID]
+	if !exists {
+		return
+	}
+	cpuCost := lease.CPUCost
+	if cpuCost <= 0 {
+		cpuCost = 1
+	}
+	memCost := lease.MemoryCostMB
+	if memCost <= 0 {
+		memCost = 256
+	}
+	w.AvailableCPU += cpuCost
+	if w.AvailableCPU > w.TotalCPUCores {
+		w.AvailableCPU = w.TotalCPUCores
+	}
+	w.AvailableMemMB += memCost
+	if w.AvailableMemMB > w.TotalMemoryMB {
+		w.AvailableMemMB = w.TotalMemoryMB
+	}
+	if w.ActiveLeaseCount > 0 {
+		w.ActiveLeaseCount--
+	}
 }
 
 // ReapExpiredLeases removes and returns all leases whose ExpiresAt has passed.
@@ -190,11 +239,52 @@ func (r *Registry) ReapExpiredLeases(now time.Time) []*Lease {
 	var expired []*Lease
 	for id, lease := range r.leases {
 		if now.After(lease.ExpiresAt) {
-			expired = append(expired, lease)
 			delete(r.leases, id)
+			r.restoreLeaseCapacityLocked(lease)
+			expired = append(expired, lease)
 		}
 	}
 	return expired
+}
+
+// LeasesByWorkflow returns copies of active leases for a workflow.
+func (r *Registry) LeasesByWorkflow(workflowID string) []*Lease {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	leases := make([]*Lease, 0)
+	for _, lease := range r.leases {
+		if lease.WorkflowID != workflowID {
+			continue
+		}
+		cp := *lease
+		leases = append(leases, &cp)
+	}
+	return leases
+}
+
+// WorkerByID returns a copy of a registered worker session.
+func (r *Registry) WorkerByID(workerID string) (*WorkerSession, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	worker, ok := r.workers[workerID]
+	if !ok {
+		return nil, false
+	}
+	cp := *worker
+	return &cp, true
+}
+
+// ActiveLeaseCount returns the number of active leases for a workflow.
+func (r *Registry) ActiveLeaseCount(workflowID string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	count := 0
+	for _, lease := range r.leases {
+		if lease.WorkflowID == workflowID {
+			count++
+		}
+	}
+	return count
 }
 
 // WorkerCount returns the number of currently registered workers.
