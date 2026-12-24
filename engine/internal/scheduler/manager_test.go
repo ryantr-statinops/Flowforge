@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 )
@@ -204,6 +205,60 @@ func TestManagerRequeuesTaskWhenWorkerAcquisitionFails(t *testing.T) {
 	}
 
 	snap, ok = mgr.GetWorkflow(wfID)
+	if !ok || snap.Status != "COMPLETED" {
+		t.Fatalf("expected COMPLETED workflow, got %+v (ok=%v)", snap, ok)
+	}
+}
+
+func TestManagerRequeuesTaskWhenAssignmentPushFails(t *testing.T) {
+	reg := NewRegistry(15 * time.Second)
+	mgr := NewManager(reg, nil, nil)
+
+	pushes := 0
+	assigned := make(chan TaskAssignment, 1)
+	reg.Register(&WorkerSession{
+		WorkerID:      "w1",
+		TotalCPUCores: 4,
+		TotalMemoryMB: 4096,
+		PushAssignment: func(a TaskAssignment) error {
+			pushes++
+			if pushes == 1 {
+				return errors.New("stream unavailable")
+			}
+			assigned <- a
+			return nil
+		},
+	})
+
+	ctx := context.Background()
+	wfID, err := mgr.SubmitWorkflow(ctx, &WorkflowSubmission{
+		WorkflowID: "wf_requeue_push",
+		Name:       "requeue_push",
+		Version:    "1.0.0",
+		Tasks: []TaskSubmission{
+			{TaskID: "t1", Entrypoint: "m:t1", Resources: ResourceSpec{CPUCores: 1, MemoryMB: 64}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("submit error: %v", err)
+	}
+
+	if dispatched := mgr.DispatchReady(ctx); dispatched != 1 {
+		t.Fatalf("expected task to be dispatched after push retry, got %d", dispatched)
+	}
+	if pushes != 2 {
+		t.Fatalf("expected one failed push and one successful push, got %d pushes", pushes)
+	}
+	assignment := <-assigned
+	if err := mgr.HandleTaskReport(ctx, &TaskReport{
+		LeaseID: assignment.LeaseID,
+		TaskID:  "t1",
+		Status:  "SUCCESS",
+	}); err != nil {
+		t.Fatalf("handle success report error: %v", err)
+	}
+
+	snap, ok := mgr.GetWorkflow(wfID)
 	if !ok || snap.Status != "COMPLETED" {
 		t.Fatalf("expected COMPLETED workflow, got %+v (ok=%v)", snap, ok)
 	}

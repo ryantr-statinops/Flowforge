@@ -270,7 +270,12 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 			}
 
 			if err := worker.PushAssignment(assignment); err != nil {
-				m.registry.ReleaseLease(leaseID, taskRT.spec.Resources)
+				if _, released := m.registry.ReleaseLease(leaseID, taskRT.spec.Resources); !released {
+					slog.Error("release lease after assignment push failure",
+						"workflow_id", run.sub.WorkflowID,
+						"task_id", taskRT.spec.TaskID,
+						"lease_id", leaseID)
+				}
 				if requeueErr := m.requeuePoppedNode(run, nodeID); requeueErr != nil {
 					slog.Error("requeue popped node after push failure",
 						"workflow_id", run.sub.WorkflowID,
