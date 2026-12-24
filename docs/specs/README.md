@@ -27,7 +27,7 @@ Every subsystem implementation must preserve the following architectural invaria
 2. **Zero-Poll Dispatch:**
    * Workers never poll a database or intermediate queue. The Coordinator actively pushes tasks over persistent gRPC streams to idle workers within $< 10\text{ms}$.
 3. **Single-Binary Control Plane:**
-   * The Go Coordinator must run autonomously without mandatory external daemons (Redis, Celery, RabbitMQ). It relies solely on its in-memory reactive state and embedded SQLite or PostgreSQL.
+   * The Go Coordinator must run autonomously without mandatory external daemons (Redis, Celery, RabbitMQ). It relies solely on its in-memory reactive state and a zero-CGo file WAL (standalone) or PostgreSQL (cluster).
 4. **Deterministic Merkle Invariance:**
    * Two identical tasks with the same AST code bytecode, canonical parameters, and upstream artifact hashes must yield the exact same Merkle hash and produce identical execution behavior.
 5. **Fail-Closed Graph Validation:**

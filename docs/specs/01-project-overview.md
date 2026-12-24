@@ -36,7 +36,7 @@ In conventional workflow engines (e.g., Apache Airflow):
 *(Source diagram available at [`docs/assets/scheduling-latency-comparison.drawio`](../assets/scheduling-latency-comparison.drawio))*
 
 1. **Reactive In-Memory Graph Scheduling:** The Go coordinator maintains an in-memory dependency graph. Task completions immediately trigger an $O(1)$ indegree decrement for downstream dependents. When a dependent's indegree reaches zero, it is placed into a ready Priority Queue and streamed directly to an idle worker over a persistent gRPC connection.
-2. **Zero-Bloat Single-Binary Control Plane:** The coordinator contains its own queue and scheduler logic. It can run in standalone mode with embedded storage (SQLite) or production mode (PostgreSQL), without needing Redis, RabbitMQ, or Celery.
+2. **Zero-Bloat Single-Binary Control Plane:** The coordinator contains its own queue and scheduler logic. It can run in standalone mode with a zero-CGo append-only JSONL write-ahead log (WAL) or production mode (PostgreSQL), without needing Redis, RabbitMQ, or Celery.
 3. **Content-Addressed Merkle Caching:** Every task calculates a deterministic hash from `(Code AST + Inputs + Configuration + Upstream Artifact Hashes)`. If an identical execution has already completed across the cluster, the coordinator marks the node `CACHED` in sub-milliseconds and passes existing artifacts downstream.
 4. **Critical Path Optimization:** Built-in graph analysis prioritizes tasks lying on the longest dependent path of the DAG, preventing bottleneck tasks from starving and minimizing total pipeline makespan.
 
@@ -65,7 +65,7 @@ In conventional workflow engines (e.g., Apache Airflow):
 | **SDK Language** | Python | Python | Multi (Go, TS, Python, Java) | **Python (V1), Go (Native)** |
 | **Task Dispatch Latency** | 2,000ms – 10,000ms | 500ms – 2,000ms | 10ms – 50ms | **< 10ms** |
 | **Idle Control Plane Footprint** | > 2 GB RAM | > 1 GB RAM | ~200 MB RAM | **< 50 MB RAM** |
-| **Required External Daemons** | PostgreSQL + Redis/RabbitMQ | PostgreSQL + Web/Daemon | Database (Cassandra/Postgres) | **Zero (Embedded SQLite) or PostgreSQL** |
+| **Required External Daemons** | PostgreSQL + Redis/RabbitMQ | PostgreSQL + Web/Daemon | Database (Cassandra/Postgres) | **Zero (File WAL) or PostgreSQL** |
 | **Content-Addressed Caching** | No | Partial (Asset Keys) | No | **Native Merkle DAG Caching** |
 | **Dynamic Critical Path** | Static priority only | Asset based | No | **Longest Path Max-Heap Dispatch** |
 | **Local Unit Testing (`pytest`)**| Complex (Docker required) | Moderate | Complex | **Zero-Infra In-Process Runner** |
