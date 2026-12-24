@@ -1,0 +1,37 @@
+{
+  "title": "Flowforge Coordinator",
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Workers Connected",
+      "targets": [
+        {
+          "expr": "flowforge_workers_connected",
+          "legendFormat": "workers"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Workflow Submissions",
+      "targets": [
+        {
+          "expr": "rate(flowforge_workflows_submitted_total[5m])",
+          "legendFormat": "submits/s"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Tasks Dispatched",
+      "targets": [
+        {
+          "expr": "flowforge_tasks_dispatched_total",
+          "legendFormat": "dispatched"
+        }
+      ]
+    }
+  ]
+}
