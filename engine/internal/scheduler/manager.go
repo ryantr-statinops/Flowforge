@@ -485,6 +485,23 @@ func (m *Manager) handleTaskReport(
 		return nil
 	default:
 		taskRT.recordError(report.ErrorMessage)
+		attempts, _ := taskRT.snapshot()
+		if shouldRetry(taskRT.spec, attempts) {
+			if repo := m.repository(); repo != nil {
+				if err := repo.SaveTaskCheckpoint(ctx, &storage.TaskCheckpoint{
+					WorkflowID:      targetRun.sub.WorkflowID,
+					TaskID:          taskID,
+					Status:          "RUNNING",
+					Attempts:        attempts,
+					ErrorMessage:    report.ErrorMessage,
+					OutputArtifacts: report.OutputArtifacts,
+				}); err != nil {
+					return fmt.Errorf("save retry checkpoint: %w", err)
+				}
+			}
+			m.scheduleRetry(targetRun, nodeID, retryBackoff(taskRT.spec.RetryPolicy, attempts))
+			return nil
+		}
 		if _, err := targetRun.state.MarkFailed(nodeID); err != nil {
 			if errors.Is(err, graph.ErrInvalidTransition) {
 				return nil
@@ -684,6 +701,17 @@ func (m *Manager) checkWorkflowCompletion(ctx context.Context, run *workflowRun)
 			WorkflowID: run.sub.WorkflowID,
 		})
 	}
+}
+
+func shouldRetry(spec TaskSubmission, attempts int) bool {
+	if spec.IsQualityGate {
+		return false
+	}
+	maxAttempts := spec.RetryPolicy.MaxAttempts
+	if maxAttempts <= 0 {
+		maxAttempts = 1
+	}
+	return attempts < maxAttempts
 }
 
 func retryKey(workflowID string, nodeID graph.NodeID) string {
