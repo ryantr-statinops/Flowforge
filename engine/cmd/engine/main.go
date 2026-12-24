@@ -42,18 +42,29 @@ func run() int {
 		}
 		defer pgRepo.Close()
 		manager.SetRepository(pgRepo)
-		if recovered, recErr := manager.Recover(context.Background()); recErr == nil && recovered > 0 {
+		recovered, recErr := manager.Recover(context.Background())
+		if recErr != nil {
+			logger.Error("failed to recover workflows from PostgreSQL", slog.String("err", recErr.Error()))
+			return 1
+		}
+		if recovered > 0 {
 			logger.Info("recovered workflows from PostgreSQL", slog.Int("count", recovered))
 		}
 	} else {
 		walPath := filepath.Join(cfg.ArtifactDir, "flowforge.wal.jsonl")
-		if repo, err := storage.NewFileWALStore(walPath); err == nil {
-			manager.SetRepository(repo)
-			if recovered, recErr := manager.Recover(context.Background()); recErr == nil && recovered > 0 {
-				logger.Info("recovered workflows from WAL", slog.Int("count", recovered))
-			}
-		} else {
-			logger.Warn("failed to initialize WAL store, running in-memory", slog.String("err", err.Error()))
+		repo, err := storage.NewFileWALStore(walPath)
+		if err != nil {
+			logger.Error("failed to initialize WAL store", slog.String("err", err.Error()))
+			return 1
+		}
+		manager.SetRepository(repo)
+		recovered, recErr := manager.Recover(context.Background())
+		if recErr != nil {
+			logger.Error("failed to recover workflows from WAL", slog.String("err", recErr.Error()))
+			return 1
+		}
+		if recovered > 0 {
+			logger.Info("recovered workflows from WAL", slog.Int("count", recovered))
 		}
 	}
 
