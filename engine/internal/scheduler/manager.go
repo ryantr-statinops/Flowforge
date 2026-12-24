@@ -419,7 +419,7 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 							"workflow_id", run.sub.WorkflowID,
 							"trace_id", run.sub.TraceID,
 							"task_id", taskRT.spec.TaskID,
-							"err", err)
+							"error", err)
 					} else {
 						if repo := m.repository(); repo != nil {
 							attempts, errMessage := taskRT.snapshot()
@@ -435,7 +435,7 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 									"workflow_id", run.sub.WorkflowID,
 									"trace_id", run.sub.TraceID,
 									"task_id", taskRT.spec.TaskID,
-									"err", err)
+									"error", err)
 							}
 						}
 						m.tasksCached.Add(1)
@@ -451,7 +451,7 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 						"workflow_id", run.sub.WorkflowID,
 						"trace_id", run.sub.TraceID,
 						"node_id", nodeID,
-						"err", err)
+						"error", err)
 				}
 				break
 			}
@@ -477,7 +477,7 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 						"workflow_id", run.sub.WorkflowID,
 						"trace_id", run.sub.TraceID,
 						"node_id", nodeID,
-						"err", err)
+						"error", err)
 				}
 				break
 			}
@@ -507,7 +507,7 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 						"workflow_id", run.sub.WorkflowID,
 						"trace_id", run.sub.TraceID,
 						"node_id", nodeID,
-						"err", requeueErr)
+						"error", requeueErr)
 				}
 				// Do not retry the just-requeued node in this pass; doing so would
 				// spin if the worker stream remains unavailable.
@@ -832,7 +832,7 @@ func (m *Manager) CancelWorkflow(ctx context.Context, workflowID string) error {
 					"trace_id", run.sub.TraceID,
 					"task_id", lease.TaskID,
 					"lease_id", lease.LeaseID,
-					"err", err)
+					"error", err)
 			}
 		}
 		m.registry.ReleaseLease(lease.LeaseID)
@@ -843,7 +843,7 @@ func (m *Manager) CancelWorkflow(ctx context.Context, workflowID string) error {
 			slog.Error("persist cancelled workflow status",
 				"workflow_id", workflowID,
 				"trace_id", run.sub.TraceID,
-				"err", err)
+				"error", err)
 		}
 	}
 	if m.audit != nil {
@@ -871,7 +871,7 @@ func (m *Manager) GetWorkflow(workflowID string) (*WorkflowSnapshot, bool) {
 		tr := &run.tasks[i]
 		st, err := run.state.NodeStatus(graph.NodeID(i))
 		if err != nil {
-			slog.Error("read node status", "workflow_id", run.sub.WorkflowID, "node_id", i, "err", err)
+			slog.Error("read node status", "workflow_id", run.sub.WorkflowID, "node_id", i, "error", err)
 			st = graph.StatePending
 		}
 		attempts, errMessage := tr.snapshot()
@@ -942,7 +942,7 @@ func (m *Manager) checkWorkflowCompletion(ctx context.Context, run *workflowRun)
 			slog.Error("update workflow status",
 				"workflow_id", run.sub.WorkflowID,
 				"status", completedStatus,
-				"err", err)
+				"error", err)
 		}
 	}
 
@@ -1031,7 +1031,7 @@ func (m *Manager) retryDue(run *workflowRun, nodeID graph.NodeID, key string) {
 				"workflow_id", run.sub.WorkflowID,
 				"trace_id", run.sub.TraceID,
 				"node_id", nodeID,
-				"err", err)
+				"error", err)
 		}
 		return
 	}
@@ -1059,7 +1059,7 @@ func (m *Manager) handleExpiredLeases(ctx context.Context, now time.Time) {
 				"trace_id", m.traceIDForWorkflow(lease.WorkflowID),
 				"task_id", lease.TaskID,
 				"lease_id", lease.LeaseID,
-				"err", err)
+				"error", err)
 		}
 	}
 }
@@ -1109,7 +1109,7 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 		if err := json.Unmarshal([]byte(rec.RawSpecJSON), &sub); err != nil {
 			slog.Error("unmarshal workflow during recovery",
 				"workflow_id", rec.WorkflowID,
-				"err", err)
+				"error", err)
 			continue
 		}
 		sub.TraceID = NormalizeTraceID(sub.TraceID)
@@ -1127,14 +1127,14 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 		if err != nil {
 			slog.Error("build workflow DAG during recovery",
 				"workflow_id", rec.WorkflowID,
-				"err", err)
+				"error", err)
 			continue
 		}
 		state, err := graph.NewExecutionState(dag)
 		if err != nil {
 			slog.Error("build execution state during recovery",
 				"workflow_id", rec.WorkflowID,
-				"err", err)
+				"error", err)
 			continue
 		}
 
@@ -1163,7 +1163,7 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 		if err != nil {
 			slog.Error("topological sort during recovery",
 				"workflow_id", rec.WorkflowID,
-				"err", err)
+				"error", err)
 			continue
 		}
 		for _, nid := range topo {
@@ -1183,14 +1183,14 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 					slog.Error("mark checkpoint completed during recovery",
 						"workflow_id", rec.WorkflowID,
 						"task_id", taskKey,
-						"err", err)
+						"error", err)
 				}
 			case "FAILED":
 				if _, err := state.MarkFailed(nid); err != nil {
 					slog.Error("mark checkpoint failed during recovery",
 						"workflow_id", rec.WorkflowID,
 						"task_id", taskKey,
-						"err", err)
+						"error", err)
 				}
 			}
 		}
