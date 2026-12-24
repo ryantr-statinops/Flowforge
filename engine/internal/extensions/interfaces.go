@@ -2,6 +2,7 @@ package extensions
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
 	"log/slog"
 	"time"
@@ -28,17 +29,24 @@ type AuditLogger interface {
 }
 
 // TokenAuthProvider implements static bearer-token authentication for OSS deployments.
-// When ExpectedToken is empty, all requests are permitted as "oss-local".
+// An empty ExpectedToken fails closed unless AllowUnauthenticated is explicitly enabled
+// for trusted local development.
 type TokenAuthProvider struct {
-	ExpectedToken string
+	ExpectedToken        string
+	AllowUnauthenticated bool
 }
 
 // Authenticate validates a bearer token in constant time.
 func (p TokenAuthProvider) Authenticate(token string) (string, bool) {
 	if p.ExpectedToken == "" {
-		return "oss-local", true
+		if p.AllowUnauthenticated {
+			return "oss-local", true
+		}
+		return "", false
 	}
-	if subtle.ConstantTimeCompare([]byte(token), []byte(p.ExpectedToken)) == 1 {
+	tokenDigest := sha256.Sum256([]byte(token))
+	expectedDigest := sha256.Sum256([]byte(p.ExpectedToken))
+	if subtle.ConstantTimeCompare(tokenDigest[:], expectedDigest[:]) == 1 {
 		return "token-user", true
 	}
 	return "", false
