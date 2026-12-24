@@ -246,6 +246,19 @@ func (r *Registry) ReapExpiredLeases(now time.Time) []*Lease {
 	return expired
 }
 
+// ActiveLeaseCount returns the number of active leases for a workflow.
+func (r *Registry) ActiveLeaseCount(workflowID string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	count := 0
+	for _, lease := range r.leases {
+		if lease.WorkflowID == workflowID {
+			count++
+		}
+	}
+	return count
+}
+
 // WorkerCount returns the number of currently registered workers.
 func (r *Registry) WorkerCount() int {
 	r.mu.Lock()
