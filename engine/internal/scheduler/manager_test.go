@@ -879,3 +879,69 @@ func TestManagerCancelWorkflowReleasesLeasesAndIgnoresLateReport(t *testing.T) {
 		t.Fatalf("late report changed cancelled workflow: %+v (ok=%v)", snap, ok)
 	}
 }
+
+type failingWorkflowRepo struct{}
+
+func (failingWorkflowRepo) SaveWorkflow(_ context.Context, _ *storage.WorkflowRecord) error {
+	return errors.New("persist failed")
+}
+
+func (failingWorkflowRepo) UpdateWorkflowStatus(
+	_ context.Context,
+	_, _ string,
+	_ *time.Time,
+) error {
+	return nil
+}
+
+func (failingWorkflowRepo) SaveTaskCheckpoint(_ context.Context, _ *storage.TaskCheckpoint) error {
+	return nil
+}
+
+func (failingWorkflowRepo) LoadAllWorkflows(
+	_ context.Context,
+) ([]storage.WorkflowRecord, map[string][]storage.TaskCheckpoint, error) {
+	return nil, nil, nil
+}
+
+func TestSubmitWorkflowRollsBackWhenPersistenceFails(t *testing.T) {
+	mgr := NewManager(NewRegistry(15*time.Second), nil, nil)
+	mgr.SetRepository(failingWorkflowRepo{})
+	ctx := context.Background()
+	submission := &WorkflowSubmission{
+		WorkflowID: "wf_submit_rollback",
+		Name:       "submit_rollback",
+		Version:    "1.0.0",
+		Tasks: []TaskSubmission{
+			{TaskID: "t1", Entrypoint: "m:t1"},
+		},
+	}
+
+	if _, err := mgr.SubmitWorkflow(ctx, submission); err == nil {
+		t.Fatal("expected persistence failure")
+	}
+	if _, ok := mgr.GetWorkflow("wf_submit_rollback"); ok {
+		t.Fatal("failed submission must not remain active")
+	}
+
+	mgr.SetRepository(nil)
+	if _, err := mgr.SubmitWorkflow(ctx, submission); err != nil {
+		t.Fatalf("expected resubmission after rollback to succeed, got %v", err)
+	}
+}
+
+func TestSubmitEmptyWorkflowCompletesImmediately(t *testing.T) {
+	mgr := NewManager(NewRegistry(15*time.Second), nil, nil)
+	wfID, err := mgr.SubmitWorkflow(context.Background(), &WorkflowSubmission{
+		WorkflowID: "wf_empty",
+		Name:       "empty",
+		Version:    "1.0.0",
+	})
+	if err != nil {
+		t.Fatalf("submit empty workflow error: %v", err)
+	}
+	snap, ok := mgr.GetWorkflow(wfID)
+	if !ok || snap.Status != "COMPLETED" || len(snap.Tasks) != 0 {
+		t.Fatalf("expected immediately completed empty workflow, got %+v (ok=%v)", snap, ok)
+	}
+}

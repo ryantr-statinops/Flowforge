@@ -86,6 +86,7 @@ type Manager struct {
 	repo        storage.Repository
 	registry    *Registry
 	runs        map[string]*workflowRun
+	pending     map[string]struct{}
 	retryTimers map[string]*time.Timer
 	dispatchCh  chan struct{}
 	activeIDs   []string
@@ -101,6 +102,7 @@ func NewManager(registry *Registry, audit extensions.AuditLogger, cacheEval Cach
 		audit:       audit,
 		cacheEval:   cacheEval,
 		runs:        make(map[string]*workflowRun),
+		pending:     make(map[string]struct{}),
 		retryTimers: make(map[string]*time.Timer),
 		dispatchCh:  make(chan struct{}, 1024),
 	}
@@ -249,18 +251,31 @@ func (m *Manager) SubmitWorkflow(ctx context.Context, sub *WorkflowSubmission) (
 	}
 
 	m.mu.Lock()
+	if m.pending == nil {
+		m.pending = make(map[string]struct{})
+	}
 	if _, exists := m.runs[submission.WorkflowID]; exists {
 		m.mu.Unlock()
 		return "", fmt.Errorf("submit workflow %q: %w", submission.WorkflowID, ErrDuplicateWorkflow)
 	}
-	m.runs[submission.WorkflowID] = run
-	m.activeIDs = append(m.activeIDs, submission.WorkflowID)
+	if _, exists := m.pending[submission.WorkflowID]; exists {
+		m.mu.Unlock()
+		return "", fmt.Errorf("submit workflow %q: %w", submission.WorkflowID, ErrDuplicateWorkflow)
+	}
+	m.pending[submission.WorkflowID] = struct{}{}
 	repo := m.repo
 	m.mu.Unlock()
+
+	cancelPending := func() {
+		m.mu.Lock()
+		delete(m.pending, submission.WorkflowID)
+		m.mu.Unlock()
+	}
 
 	if repo != nil {
 		rawSpec, err := json.Marshal(submission)
 		if err != nil {
+			cancelPending()
 			return "", fmt.Errorf("marshal workflow %q: %w", submission.WorkflowID, err)
 		}
 		if err := repo.SaveWorkflow(ctx, &storage.WorkflowRecord{
@@ -272,9 +287,20 @@ func (m *Manager) SubmitWorkflow(ctx context.Context, sub *WorkflowSubmission) (
 			RawSpecJSON:  string(rawSpec),
 			CreatedAt:    run.createdAt,
 		}); err != nil {
+			cancelPending()
 			return "", fmt.Errorf("persist workflow %q: %w", submission.WorkflowID, err)
 		}
 	}
+
+	m.mu.Lock()
+	delete(m.pending, submission.WorkflowID)
+	if _, exists := m.runs[submission.WorkflowID]; exists {
+		m.mu.Unlock()
+		return "", fmt.Errorf("submit workflow %q: %w", submission.WorkflowID, ErrDuplicateWorkflow)
+	}
+	m.runs[submission.WorkflowID] = run
+	m.activeIDs = append(m.activeIDs, submission.WorkflowID)
+	m.mu.Unlock()
 
 	if m.audit != nil {
 		m.audit.LogEvent(ctx, &extensions.AuditEvent{
@@ -285,6 +311,9 @@ func (m *Manager) SubmitWorkflow(ctx context.Context, sub *WorkflowSubmission) (
 		})
 	}
 
+	if run.state.IsDone() {
+		m.checkWorkflowCompletion(ctx, run)
+	}
 	m.TriggerDispatch()
 	return submission.WorkflowID, nil
 }
