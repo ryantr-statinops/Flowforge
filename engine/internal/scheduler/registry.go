@@ -83,6 +83,44 @@ func (r *Registry) Register(session *WorkerSession) {
 	r.workers[session.WorkerID] = session
 }
 
+// BindWorkerSession attaches stream callbacks to a previously registered
+// worker session. It fails if the worker is unknown or already bound.
+func (r *Registry) BindWorkerSession(
+	workerID string,
+	pushAssignment func(TaskAssignment) error,
+	pushCancellation func(TaskCancellationOrder) error,
+) (*WorkerSession, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	session, ok := r.workers[workerID]
+	if !ok || session.PushAssignment != nil {
+		return nil, false
+	}
+	session.PushAssignment = pushAssignment
+	session.PushCancellation = pushCancellation
+	session.LastHeartbeat = time.Now()
+	return session, true
+}
+
+// UnregisterSession removes a worker only when the supplied session is the
+// currently registered session, and returns its active leases.
+func (r *Registry) UnregisterSession(workerID string, session *WorkerSession) []*Lease {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.workers[workerID] != session {
+		return nil
+	}
+	delete(r.workers, workerID)
+	var orphaned []*Lease
+	for id, lease := range r.leases {
+		if lease.WorkerID == workerID {
+			orphaned = append(orphaned, lease)
+			delete(r.leases, id)
+		}
+	}
+	return orphaned
+}
+
 // Unregister removes a worker and returns any active leases it was holding.
 func (r *Registry) Unregister(workerID string) []*Lease {
 	r.mu.Lock()
