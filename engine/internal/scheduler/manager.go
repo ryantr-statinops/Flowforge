@@ -841,7 +841,10 @@ func (m *Manager) checkWorkflowCompletion(ctx context.Context, run *workflowRun)
 	repo := m.repo
 	m.mu.Unlock()
 
-	if repo != nil && completedStatus != "" {
+	if completedStatus == "" {
+		return
+	}
+	if repo != nil {
 		if err := repo.UpdateWorkflowStatus(ctx, run.sub.WorkflowID, completedStatus, &now); err != nil {
 			slog.Error("update workflow status",
 				"workflow_id", run.sub.WorkflowID,
@@ -853,7 +856,7 @@ func (m *Manager) checkWorkflowCompletion(ctx context.Context, run *workflowRun)
 	if m.audit != nil {
 		m.audit.LogEvent(ctx, &extensions.AuditEvent{
 			Timestamp:  now,
-			EventType:  "WORKFLOW_" + run.status,
+			EventType:  "WORKFLOW_" + completedStatus,
 			WorkflowID: run.sub.WorkflowID,
 		})
 	}
