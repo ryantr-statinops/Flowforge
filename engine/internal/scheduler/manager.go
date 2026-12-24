@@ -94,6 +94,12 @@ type Manager struct {
 	dispatchCh      chan struct{}
 	finishedIDs     []string
 	leaseSeq        atomic.Uint64
+	tasksDispatched atomic.Uint64
+	tasksCompleted  atomic.Uint64
+	tasksFailed     atomic.Uint64
+	tasksCached     atomic.Uint64
+	tasksRetried    atomic.Uint64
+	leasesExpired   atomic.Uint64
 	maxFinishedRuns int
 	retryMu         sync.Mutex
 	mu              sync.RWMutex
