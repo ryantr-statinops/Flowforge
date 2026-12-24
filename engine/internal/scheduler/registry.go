@@ -325,6 +325,13 @@ func (r *Registry) ActiveLeaseCount(workflowID string) int {
 	return count
 }
 
+// ActiveLeaseCountTotal returns the number of active leases across all workflows.
+func (r *Registry) ActiveLeaseCountTotal() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.leases)
+}
+
 // WorkerCount returns the number of currently registered workers.
 func (r *Registry) WorkerCount() int {
 	r.mu.Lock()
