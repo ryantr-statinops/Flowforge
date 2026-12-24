@@ -77,7 +77,7 @@ Detailed execution plan: [p3-operational-reliability.md](p3-operational-reliabil
 - [ ] Script failure scenarios: worker killed mid-task, lease expiry, coordinator restart from WAL or PostgreSQL.
 - [ ] Raise Go coverage to the 85% gate: `api` 41.4%, `storage` 1.5%, `scheduler` 69.8%, `cache` 80.7%.
 - [ ] Raise Python coverage: total 80%, lowest `io/columnar.py` 41%, `io/database.py` 55%, `worker/sandbox.py` 63%.
-- [ ] Run `golangci-lint` in CI and locally before merging.
+- [x] Run `golangci-lint` in CI and locally before merging.
 
 ---
 
