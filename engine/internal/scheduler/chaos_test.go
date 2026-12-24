@@ -133,10 +133,10 @@ func TestManagerLateReportAfterTerminalExpiryIsIgnored(t *testing.T) {
 	// The worker finally reports SUCCESS for the expired lease. The report
 	// must be ignored without error and must not resurrect the task.
 	if err := mgr.HandleTaskReport(ctx, &TaskReport{
-		LeaseID:      first.LeaseID,
-		WorkerID:     "w1",
-		TaskID:       "t1",
-		Status:       "SUCCESS",
+		LeaseID:         first.LeaseID,
+		WorkerID:        "w1",
+		TaskID:          "t1",
+		Status:          "SUCCESS",
 		OutputArtifacts: map[string]string{"late": "result"},
 	}); err != nil {
 		t.Fatalf("late report after terminal expiry must be ignored, got error: %v", err)
