@@ -55,7 +55,7 @@ func (rt *taskRuntime) setAttempts(attempts int) {
 	rt.attempts = attempts
 }
 
-func (rt *taskRuntime) snapshot() (int, string) {
+func (rt *taskRuntime) snapshot() (attempts int, errMessage string) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	return rt.attempts, rt.errMsg
@@ -153,8 +153,9 @@ func cloneWorkflowSubmission(sub *WorkflowSubmission) *WorkflowSubmission {
 	clone := *sub
 	if sub.Tasks != nil {
 		clone.Tasks = make([]TaskSubmission, len(sub.Tasks))
-		for i, task := range sub.Tasks {
-			copied := task
+		for i := range sub.Tasks {
+			task := &sub.Tasks[i]
+			copied := *task
 			if task.Dependencies != nil {
 				copied.Dependencies = append([]string(nil), task.Dependencies...)
 			}
@@ -180,7 +181,8 @@ func validateWorkflowSubmission(sub *WorkflowSubmission) error {
 	if sub.ConcurrencyLimit < 0 {
 		return fmt.Errorf("submit workflow %q: %w", sub.WorkflowID, ErrInvalidWorkflowSubmission)
 	}
-	for _, task := range sub.Tasks {
+	for i := range sub.Tasks {
+		task := &sub.Tasks[i]
 		if task.Resources.CPUCores < 0 || task.Resources.MemoryMB < 0 {
 			return fmt.Errorf("submit workflow %q task %q resources: %w", sub.WorkflowID, task.TaskID, ErrInvalidWorkflowSubmission)
 		}
@@ -662,7 +664,7 @@ func (m *Manager) handleTaskReport(
 	default:
 		taskRT.recordError(report.ErrorMessage)
 		attempts, _ := taskRT.snapshot()
-		if shouldRetry(taskRT.spec, attempts) {
+		if shouldRetry(&taskRT.spec, attempts) {
 			if repo := m.repository(); repo != nil {
 				if err := repo.SaveTaskCheckpoint(ctx, &storage.TaskCheckpoint{
 					WorkflowID:      targetRun.sub.WorkflowID,
@@ -921,7 +923,7 @@ func (m *Manager) checkWorkflowCompletion(ctx context.Context, run *workflowRun)
 	}
 }
 
-func shouldRetry(spec TaskSubmission, attempts int) bool {
+func shouldRetry(spec *TaskSubmission, attempts int) bool {
 	if spec.IsQualityGate {
 		return false
 	}
