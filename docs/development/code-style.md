@@ -7,6 +7,8 @@ Flowforge is a high-performance distributed systems project. To maintain long-te
 ## 1. Go Engineering Conventions
 
 ### 1.1 Formatting & Naming
+* Go version: 1.26 or newer.
+* Python version: 3.12 or newer.
 * Always format code using `gofmt -s -w .`.
 * **Variable & Struct Naming:** Use `MixedCaps` or `mixedCaps`. Never use snake_case or screaming caps.
 * **Acronyms:** Keep acronyms uniformly capitalized (`NodeID`, `JSONSpec`, `DAGGraph`, `LeaseTTL`, `HTTPClient`).
@@ -96,12 +98,11 @@ All commit messages must follow the [Conventional Commits](https://www.conventio
 Flowforge follows a standard Git feature branch workflow:
 
 1. **`main`:** Production-ready, fully tested, and releasable code.
-2. **`dev`:** Active development integration branch.
-3. **Feature Branches:** Branch off `dev` using the format:
+2. **Feature Branches:** Branch off `main` using the format:
    * `feat/<feature-name>` (e.g., `feat/kahn-topological-sort`)
    * `fix/<bug-description>` (e.g., `fix/lease-ttl-overflow`)
    * `docs/<doc-subject>` (e.g., `docs/add-adr-records`)
 4. **Pull Requests:**
-   * PRs must target `dev` (or `main` for hotfixes).
+   * PRs must target `main`.
    * All CI checks (linting, tests, benchmarks) must be passing.
    * At least one code review approval is required before merging.

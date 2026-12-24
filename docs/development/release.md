@@ -34,7 +34,7 @@ Before tagging any release, the release engineer must verify that all quality ga
 ### 3.1 Step 1: Bump Version Numbers
 Update the version string across both the Python SDK and Go Coordinator:
 * **Python SDK:** Update `version` in `sdk/python/pyproject.toml` and `sdk/python/flowforge/__init__.py`.
-* **Go Coordinator:** Update `Version` constant in `engine/cmd/coordinator/main.go`.
+* **Go Coordinator:** Update `Version` constant in `engine/cmd/engine/main.go`.
 
 ### 3.2 Step 2: Update Changelog
 Append the release summary, new features, bug fixes, and contributor acknowledgments to `CHANGELOG.md`:
@@ -53,7 +53,7 @@ Append the release summary, new features, bug fixes, and contributor acknowledgm
 Commit the version bump and create a signed, annotated Git tag:
 
 ```bash
-git add pyproject.toml sdk/python/flowforge/__init__.py engine/cmd/coordinator/main.go CHANGELOG.md
+git add pyproject.toml sdk/python/flowforge/__init__.py engine/cmd/engine/main.go CHANGELOG.md
 git commit -m "chore(release): prepare release v1.0.0"
 git tag -a v1.0.0 -m "Release v1.0.0"
 git push origin main --tags
@@ -69,15 +69,15 @@ Compile standalone, statically linked Go binaries for target platforms:
 ```bash
 # Build for Linux x86_64
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-s -w -X main.Version=v1.0.0" \
-  -o dist/flowforge-coordinator-linux-amd64 ./engine/cmd/coordinator
+  -o dist/flowforge-coordinator-linux-amd64 ./engine/cmd/engine
 
 # Build for Linux ARM64
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -ldflags="-s -w -X main.Version=v1.0.0" \
-  -o dist/flowforge-coordinator-linux-arm64 ./engine/cmd/coordinator
+  -o dist/flowforge-coordinator-linux-arm64 ./engine/cmd/engine
 
 # Build for macOS Apple Silicon
 GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -ldflags="-s -w -X main.Version=v1.0.0" \
-  -o dist/flowforge-coordinator-darwin-arm64 ./engine/cmd/coordinator
+  -o dist/flowforge-coordinator-darwin-arm64 ./engine/cmd/engine
 ```
 
 ### 4.2 Python SDK Distribution (Wheel & Source)
