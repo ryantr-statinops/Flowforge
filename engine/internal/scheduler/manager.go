@@ -292,7 +292,6 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 				break
 			}
 
-			taskRT.incrementAttempts()
 			assignment := TaskAssignment{
 				LeaseID:               leaseID,
 				WorkflowID:            run.sub.WorkflowID,
@@ -321,6 +320,7 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 				// spin if the worker stream remains unavailable.
 				break
 			}
+			taskRT.incrementAttempts()
 			dispatched++
 		}
 	}
