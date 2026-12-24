@@ -99,15 +99,38 @@ pytest sdk/python/tests/test_ast_hasher.py -v
 
 Integration tests verify distributed behavior, network degradation, and worker crash recovery.
 
-### 5.1 Worker Failover Verification
-Integration tests simulate sudden worker terminations:
-1. Coordinator launches and listens on `localhost:50051`.
-2. Worker 1 and Worker 2 register and receive leases for 10 concurrent tasks.
-3. Test sends `SIGKILL` to Worker 1.
-4. Test asserts:
-   * Coordinator detects lease timeout within 15 seconds.
-   * Expired tasks transition from `LEASED` to `RETRYING` to `READY`.
-   * Worker 2 picks up the orphaned tasks and completes the workflow successfully.
+### 5.1 Chaos Drills
+
+Failure scenarios are scripted as distributed E2E tests in
+`sdk/python/tests/test_e2e_distributed.py` (real engine binary + real Python
+workers) plus deterministic scheduler-level tests in
+`engine/internal/scheduler/chaos_test.go`.
+
+| Scenario | Test | Expected outcome |
+|---|---|---|
+| Worker process killed mid-task (`SIGKILL`) | `test_worker_killed_mid_task_fails_over` | Session disconnect preempts the lease; a backup worker completes the workflow |
+| Graceful preemption failover | `test_multi_worker_preemption_failover` | Task is requeued and finished by the second worker |
+| Lease expiry with retries remaining | `TestManagerLeaseExpirySchedulesRetry` | Lease is reaped, retry is scheduled after backoff, second attempt completes; `leases_expired`/`tasks_retried` metrics increment |
+| Late SUCCESS report after terminal expiry | `TestManagerLateReportAfterTerminalExpiryIsIgnored` | Report is ignored without error; workflow stays `FAILED` |
+| Coordinator restart from WAL (pending task) | `test_wal_restart_recovers_pending_workflow` | Workflow is recovered from the WAL and completes once a worker connects |
+| Coordinator restart from WAL (running task) | `test_wal_restart_recovers_running_workflow` | Task is redispatched after restart and completes |
+| Coordinator restart from PostgreSQL | `test_postgres_restart_recovers_pending_workflow` | Same recovery via PostgreSQL; skipped unless `FLOWFORGE_TEST_POSTGRES_DSN` is set (CI provides a service) |
+| Terminal workflow after WAL restart | `test_terminal_workflow_stays_terminal_after_wal_restart` | Status stays `COMPLETED`, task stays `COMPLETED`, nothing is redispatched |
+| Cancel a running task | `test_cancel_running_task` | Workflow transitions to `CANCELLED` and stays there |
+| Trace ID propagation | `test_trace_id_propagates_from_submit_to_logs` | Submit response, workflow snapshot, and every streamed log chunk carry the same trace ID |
+
+Run the drills:
+
+```bash
+make build
+cd sdk/python && uv run pytest tests/test_e2e_distributed.py -v
+cd engine && go test -race ./internal/scheduler/ -run 'TestManagerLeaseExpiry|TestManagerLateReport'
+```
+
+Lease-expiry retry is verified at scheduler level rather than end-to-end
+because the Python worker executes leases sequentially on its session loop:
+a real retry attempt can itself expire while the worker is still busy with
+the first attempt, which would make the E2E outcome timing-dependent.
 
 ---
 
