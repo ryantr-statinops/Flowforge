@@ -40,6 +40,15 @@ func TestPostgresRepositoryIntegration(t *testing.T) {
 	}
 	defer repo.Close()
 
+	// The test database is dedicated: start from a clean slate so repeated
+	// local runs against the same PostgreSQL stay deterministic.
+	if _, err := repo.pool.Exec(ctx, `DELETE FROM task_checkpoints`); err != nil {
+		t.Fatalf("clean checkpoints: %v", err)
+	}
+	if _, err := repo.pool.Exec(ctx, `DELETE FROM workflows`); err != nil {
+		t.Fatalf("clean workflows: %v", err)
+	}
+
 	wfID := "wf_pg_test_" + time.Now().Format("150405.000000000")
 	if err := repo.SaveWorkflow(ctx, &WorkflowRecord{
 		WorkflowID:  wfID,
