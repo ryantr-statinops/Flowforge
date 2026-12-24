@@ -162,29 +162,34 @@ func (r *Registry) ReleaseLease(leaseID string) (*Lease, bool) {
 		return nil, false
 	}
 	delete(r.leases, leaseID)
-
-	if w, exists := r.workers[lease.WorkerID]; exists {
-		cpuCost := lease.CPUCost
-		if cpuCost <= 0 {
-			cpuCost = 1
-		}
-		memCost := lease.MemoryCostMB
-		if memCost <= 0 {
-			memCost = 256
-		}
-		w.AvailableCPU += cpuCost
-		if w.AvailableCPU > w.TotalCPUCores {
-			w.AvailableCPU = w.TotalCPUCores
-		}
-		w.AvailableMemMB += memCost
-		if w.AvailableMemMB > w.TotalMemoryMB {
-			w.AvailableMemMB = w.TotalMemoryMB
-		}
-		if w.ActiveLeaseCount > 0 {
-			w.ActiveLeaseCount--
-		}
-	}
+	r.restoreLeaseCapacityLocked(lease)
 	return lease, true
+}
+
+func (r *Registry) restoreLeaseCapacityLocked(lease *Lease) {
+	w, exists := r.workers[lease.WorkerID]
+	if !exists {
+		return
+	}
+	cpuCost := lease.CPUCost
+	if cpuCost <= 0 {
+		cpuCost = 1
+	}
+	memCost := lease.MemoryCostMB
+	if memCost <= 0 {
+		memCost = 256
+	}
+	w.AvailableCPU += cpuCost
+	if w.AvailableCPU > w.TotalCPUCores {
+		w.AvailableCPU = w.TotalCPUCores
+	}
+	w.AvailableMemMB += memCost
+	if w.AvailableMemMB > w.TotalMemoryMB {
+		w.AvailableMemMB = w.TotalMemoryMB
+	}
+	if w.ActiveLeaseCount > 0 {
+		w.ActiveLeaseCount--
+	}
 }
 
 // ReapExpiredLeases removes and returns all leases whose ExpiresAt has passed.
@@ -195,8 +200,9 @@ func (r *Registry) ReapExpiredLeases(now time.Time) []*Lease {
 	var expired []*Lease
 	for id, lease := range r.leases {
 		if now.After(lease.ExpiresAt) {
-			expired = append(expired, lease)
 			delete(r.leases, id)
+			r.restoreLeaseCapacityLocked(lease)
+			expired = append(expired, lease)
 		}
 	}
 	return expired
