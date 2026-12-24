@@ -243,8 +243,19 @@ func TestManagerRequeuesTaskWhenAssignmentPushFails(t *testing.T) {
 		t.Fatalf("submit error: %v", err)
 	}
 
+	if dispatched := mgr.DispatchReady(ctx); dispatched != 0 {
+		t.Fatalf("expected no dispatch after the first push failure, got %d", dispatched)
+	}
+	if pushes != 1 {
+		t.Fatalf("expected dispatch to stop after one failed push, got %d pushes", pushes)
+	}
+	snap, ok := mgr.GetWorkflow(wfID)
+	if !ok || len(snap.Tasks) != 1 || snap.Tasks[0].Status != "READY" {
+		t.Fatalf("expected task to return to READY after push failure, got %+v (ok=%v)", snap, ok)
+	}
+
 	if dispatched := mgr.DispatchReady(ctx); dispatched != 1 {
-		t.Fatalf("expected task to be dispatched after push retry, got %d", dispatched)
+		t.Fatalf("expected task to be dispatched on the next pass, got %d", dispatched)
 	}
 	if pushes != 2 {
 		t.Fatalf("expected one failed push and one successful push, got %d pushes", pushes)
@@ -258,7 +269,7 @@ func TestManagerRequeuesTaskWhenAssignmentPushFails(t *testing.T) {
 		t.Fatalf("handle success report error: %v", err)
 	}
 
-	snap, ok := mgr.GetWorkflow(wfID)
+	snap, ok = mgr.GetWorkflow(wfID)
 	if !ok || snap.Status != "COMPLETED" {
 		t.Fatalf("expected COMPLETED workflow, got %+v (ok=%v)", snap, ok)
 	}
