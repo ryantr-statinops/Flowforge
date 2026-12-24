@@ -89,6 +89,7 @@ type TaskReport struct {
 	WorkerID        string            `json:"worker_id,omitempty"`
 	LeaseID         string            `json:"lease_id"`
 	TaskID          string            `json:"task_id"`
+	TraceID         string            `json:"trace_id,omitempty"`
 	Status          string            `json:"status"`
 	ErrorMessage    string            `json:"error_message,omitempty"`
 	ExecutionTimeMs int64             `json:"execution_time_ms"`

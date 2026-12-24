@@ -612,6 +612,10 @@ func (m *Manager) handleTaskReport(
 		return fmt.Errorf("handle task report %q for lease %q: %w", taskID, lease.LeaseID, ErrLeaseMismatch)
 	}
 
+	if !ValidTraceID(report.TraceID) {
+		report.TraceID = targetRun.sub.TraceID
+	}
+
 	nodeID := lease.NodeID
 	taskRT := &targetRun.tasks[nodeID]
 	if !leaseAlreadyReleased {
