@@ -32,6 +32,12 @@ def _json_deserialize(raw: bytes) -> dict[str, Any]:
     return data
 
 
+def _lease_trace_id(lease: dict[str, Any]) -> str:
+    """Extract the trace ID the coordinator attached to a lease, if any."""
+    value = lease.get("trace_id")
+    return str(value) if value else ""
+
+
 def _resolve_entrypoint(entrypoint: str) -> Callable[..., Any]:
     if ":" not in entrypoint:
         raise ValueError(f"Invalid entrypoint '{entrypoint}', expected 'module:func'")
@@ -70,6 +76,7 @@ class FlowforgeWorker:
         self._preempted = threading.Event()
         self._active_lock = threading.Lock()
         self._active_proc: subprocess.Popen[str] | None = None
+        self._last_trace_id: str = ""
         self._outbound: queue.Queue[dict[str, Any] | None] = queue.Queue()
 
     def stop(self) -> None:
@@ -179,6 +186,8 @@ class FlowforgeWorker:
     def _execute_lease(self, lease: dict[str, Any], channel: grpc.Channel | None = None) -> None:
         lease_id = str(lease["lease_id"])
         workflow_id = str(lease.get("workflow_id", ""))
+        trace_id = _lease_trace_id(lease)
+        self._last_trace_id = trace_id
         task_id = str(lease["task_id"])
         attempt = int(lease.get("attempt", 1))
         entrypoint = str(lease["entrypoint"])
