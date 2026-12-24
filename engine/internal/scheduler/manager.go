@@ -271,6 +271,16 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 				}
 			}
 
+			if run.sub.ConcurrencyLimit > 0 && m.registry.ActiveLeaseCount(run.sub.WorkflowID) >= run.sub.ConcurrencyLimit {
+				if err := m.requeuePoppedNode(run, nodeID); err != nil {
+					slog.Error("requeue popped node at workflow concurrency limit",
+						"workflow_id", run.sub.WorkflowID,
+						"node_id", nodeID,
+						"err", err)
+				}
+				break
+			}
+
 			leaseID := "lease_" + strconv.FormatUint(m.leaseSeq.Add(1), 10)
 			lease := &Lease{
 				LeaseID:    leaseID,
