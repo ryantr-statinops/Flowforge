@@ -79,32 +79,57 @@ type CacheEvaluator interface {
 	Record(task *TaskSubmission, upstreamArtifacts, outputs map[string]string) string
 }
 
+const defaultMaxFinishedRuns = 1000
+
 // Manager coordinates reactive in-memory DAG execution and worker task leasing.
 type Manager struct {
-	audit       extensions.AuditLogger
-	cacheEval   CacheEvaluator
-	repo        storage.Repository
-	registry    *Registry
-	runs        map[string]*workflowRun
-	pending     map[string]struct{}
-	retryTimers map[string]*time.Timer
-	dispatchCh  chan struct{}
-	activeIDs   []string
-	leaseSeq    atomic.Uint64
-	retryMu     sync.Mutex
-	mu          sync.RWMutex
+	audit           extensions.AuditLogger
+	cacheEval       CacheEvaluator
+	repo            storage.Repository
+	registry        *Registry
+	runs            map[string]*workflowRun
+	pending         map[string]struct{}
+	retryTimers     map[string]*time.Timer
+	activeIDs       map[string]struct{}
+	dispatchCh      chan struct{}
+	finishedIDs     []string
+	leaseSeq        atomic.Uint64
+	maxFinishedRuns int
+	retryMu         sync.Mutex
+	mu              sync.RWMutex
 }
 
 // NewManager creates a reactive Manager backed by the given Registry and AuditLogger.
 func NewManager(registry *Registry, audit extensions.AuditLogger, cacheEval CacheEvaluator) *Manager {
 	return &Manager{
-		registry:    registry,
-		audit:       audit,
-		cacheEval:   cacheEval,
-		runs:        make(map[string]*workflowRun),
-		pending:     make(map[string]struct{}),
-		retryTimers: make(map[string]*time.Timer),
-		dispatchCh:  make(chan struct{}, 1024),
+		registry:        registry,
+		audit:           audit,
+		cacheEval:       cacheEval,
+		runs:            make(map[string]*workflowRun),
+		pending:         make(map[string]struct{}),
+		retryTimers:     make(map[string]*time.Timer),
+		activeIDs:       make(map[string]struct{}),
+		dispatchCh:      make(chan struct{}, 1024),
+		maxFinishedRuns: defaultMaxFinishedRuns,
+	}
+}
+
+func (m *Manager) markFinishedLocked(workflowID string) {
+	delete(m.activeIDs, workflowID)
+	for _, finishedID := range m.finishedIDs {
+		if finishedID == workflowID {
+			return
+		}
+	}
+	m.finishedIDs = append(m.finishedIDs, workflowID)
+	limit := m.maxFinishedRuns
+	if limit <= 0 {
+		limit = defaultMaxFinishedRuns
+	}
+	for len(m.finishedIDs) > limit {
+		oldest := m.finishedIDs[0]
+		m.finishedIDs = m.finishedIDs[1:]
+		delete(m.runs, oldest)
 	}
 }
 
@@ -299,7 +324,10 @@ func (m *Manager) SubmitWorkflow(ctx context.Context, sub *WorkflowSubmission) (
 		return "", fmt.Errorf("submit workflow %q: %w", submission.WorkflowID, ErrDuplicateWorkflow)
 	}
 	m.runs[submission.WorkflowID] = run
-	m.activeIDs = append(m.activeIDs, submission.WorkflowID)
+	if m.activeIDs == nil {
+		m.activeIDs = make(map[string]struct{})
+	}
+	m.activeIDs[submission.WorkflowID] = struct{}{}
 	m.mu.Unlock()
 
 	if m.audit != nil {
@@ -347,7 +375,7 @@ func (m *Manager) RunLoop(ctx context.Context) {
 func (m *Manager) DispatchReady(ctx context.Context) int {
 	m.mu.RLock()
 	active := make([]*workflowRun, 0, len(m.activeIDs))
-	for _, id := range m.activeIDs {
+	for id := range m.activeIDs {
 		if r, ok := m.runs[id]; ok && r.status == "RUNNING" {
 			active = append(active, r)
 		}
@@ -750,6 +778,7 @@ func (m *Manager) CancelWorkflow(ctx context.Context, workflowID string) error {
 	run.cancelled = true
 	run.status = "CANCELLED"
 	run.finishedAt = &now
+	m.markFinishedLocked(workflowID)
 	repo := m.repo
 	m.mu.Unlock()
 
@@ -866,6 +895,7 @@ func (m *Manager) checkWorkflowCompletion(ctx context.Context, run *workflowRun)
 		}
 		run.finishedAt = &now
 		completedStatus = run.status
+		m.markFinishedLocked(run.sub.WorkflowID)
 	}
 	repo := m.repo
 	m.mu.Unlock()
@@ -1118,7 +1148,10 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 		m.mu.Lock()
 		m.runs[sub.WorkflowID] = run
 		if run.status == "RUNNING" {
-			m.activeIDs = append(m.activeIDs, sub.WorkflowID)
+			if m.activeIDs == nil {
+				m.activeIDs = make(map[string]struct{})
+			}
+			m.activeIDs[sub.WorkflowID] = struct{}{}
 		}
 		m.mu.Unlock()
 		recovered++
