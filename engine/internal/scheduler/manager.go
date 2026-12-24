@@ -546,6 +546,7 @@ func (m *Manager) handleExpiredLease(ctx context.Context, lease *Lease) error {
 	if lease == nil {
 		return fmt.Errorf("handle expired lease: %w", ErrLeaseMismatch)
 	}
+	m.leasesExpired.Add(1)
 	cp := *lease
 	errorMessage := "worker lease expired"
 	if cp.TimedOut {
