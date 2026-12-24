@@ -549,3 +549,80 @@ def test_worker_killed_mid_task_fails_over(tmp_path: Path, monkeypatch: pytest.M
         if backup_thread is not None:
             backup_thread.join(timeout=2.0)
         _stop_process(proc)
+
+
+def _write_simple_task_module(tmp_path: Path, module_name: str, func_name: str) -> None:
+    (tmp_path / f"{module_name}.py").write_text(
+        "\n".join(
+            [
+                "from flowforge import task",
+                "",
+                "@task(cache=False, retries=1)",
+                f"def {func_name}(value: int) -> int:",
+                "    return value + 1",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+
+@pytest.mark.skipif(
+    not ENGINE_BIN.exists(), reason="bin/flowforge-engine not built; run make build"
+)
+def test_wal_restart_recovers_pending_workflow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_simple_task_module(tmp_path, "wal_pending_tasks", "inc")
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    http_port = _free_port()
+    grpc_port = _free_port()
+    proc = _start_engine(tmp_path, http_port, grpc_port)
+    worker: FlowforgeWorker | None = None
+    worker_thread: threading.Thread | None = None
+
+    try:
+        http_url = f"http://127.0.0.1:{http_port}"
+        _wait_engine_healthy(http_url)
+
+        import importlib
+
+        sys.modules.pop("wal_pending_tasks", None)
+        mod = importlib.import_module("wal_pending_tasks")
+
+        @workflow(name="wal_pending_wf")
+        def wal_pending_wf(value: int = 41) -> int:
+            return mod.inc(value)  # type: ignore[no-any-return]
+
+        cfg = FlowforgeConfig(
+            coordinator_http_url=http_url,
+            coordinator_grpc_addr=f"127.0.0.1:{grpc_port}",
+            auth_token=ENGINE_TOKEN,
+        )
+        with FlowforgeClient(cfg) as client:
+            wf_id = client.submit_workflow(wal_pending_wf.compile(value=41))["workflow_id"]
+            pending = client.get_workflow(wf_id)
+            assert pending["status"] == "RUNNING", pending
+
+            # Restart the coordinator from the on-disk WAL with the task
+            # still pending (no worker has ever run it).
+            _stop_process(proc, kill=True)
+            proc = _start_engine(tmp_path, http_port, grpc_port)
+            _wait_engine_healthy(http_url)
+
+            worker = FlowforgeWorker(
+                coordinator_addr=f"127.0.0.1:{grpc_port}",
+                cpu_cores=2,
+                auth_token=ENGINE_TOKEN,
+            )
+            worker_thread = threading.Thread(target=worker.run_forever, daemon=True)
+            worker_thread.start()
+
+            final = _wait_workflow_status(client, wf_id, ("COMPLETED", "FAILED"))
+            assert final["status"] == "COMPLETED", final
+    finally:
+        if worker is not None:
+            worker.stop()
+        if worker_thread is not None:
+            worker_thread.join(timeout=2.0)
+        _stop_process(proc)
