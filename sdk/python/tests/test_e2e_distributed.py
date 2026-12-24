@@ -27,6 +27,98 @@ def _free_port() -> int:
         return int(s.getsockname()[1])
 
 
+ENGINE_TOKEN = "e2e-secret-token"
+
+
+def _engine_env(tmp_path: Path, http_port: int, grpc_port: int, **overrides: str) -> dict[str, str]:
+    env = os.environ.copy()
+    env["FLOWFORGE_HTTP_ADDR"] = f"127.0.0.1:{http_port}"
+    env["FLOWFORGE_GRPC_ADDR"] = f"127.0.0.1:{grpc_port}"
+    env["FLOWFORGE_ARTIFACT_DIR"] = str(tmp_path / "artifacts")
+    env["FLOWFORGE_AUTH_TOKEN"] = ENGINE_TOKEN
+    env.pop("FLOWFORGE_DB_DRIVER", None)
+    env.pop("FLOWFORGE_DB_DSN", None)
+    env.update(overrides)
+    return env
+
+
+def _start_engine(
+    tmp_path: Path, http_port: int, grpc_port: int, **overrides: str
+) -> subprocess.Popen[str]:
+    return subprocess.Popen(
+        [str(ENGINE_BIN)],
+        env=_engine_env(tmp_path, http_port, grpc_port, **overrides),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+
+
+def _wait_engine_healthy(http_url: str, timeout_s: float = 10.0) -> None:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        try:
+            if httpx.get(f"{http_url}/healthz", timeout=0.5).status_code == 200:
+                return
+        except httpx.HTTPError:
+            time.sleep(0.05)
+    pytest.fail("Go engine did not become healthy in time")
+
+
+def _stop_process(proc: subprocess.Popen[str], *, kill: bool = False) -> None:
+    if proc.poll() is not None:
+        return
+    if kill:
+        proc.kill()
+    else:
+        proc.terminate()
+    try:
+        proc.wait(timeout=3.0)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=3.0)
+
+
+def _wait_workflow_status(
+    client: FlowforgeClient, workflow_id: str, targets: tuple[str, ...], timeout_s: float = 20.0
+) -> dict[str, object]:
+    deadline = time.monotonic() + timeout_s
+    last: dict[str, object] = {}
+    while time.monotonic() < deadline:
+        last = client.get_workflow(workflow_id)
+        if str(last.get("status")) in targets:
+            return last
+        time.sleep(0.05)
+    pytest.fail(f"workflow {workflow_id} did not reach {targets}; last state: {last}")
+    return last  # pragma: no cover - pytest.fail raises
+
+
+def _worker_subprocess_env() -> dict[str, str]:
+    env = os.environ.copy()
+    env["FLOWFORGE_AUTH_TOKEN"] = ENGINE_TOKEN
+    sdk_src = str(REPO_ROOT / "sdk" / "python" / "src")
+    existing = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = sdk_src + (f":{existing}" if existing else "")
+    return env
+
+
+def _start_worker_subprocess(grpc_port: int) -> subprocess.Popen[str]:
+    return subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "flowforge.cli",
+            "worker",
+            "--coordinator",
+            f"127.0.0.1:{grpc_port}",
+            "--cpus",
+            "2",
+        ],
+        env=_worker_subprocess_env(),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+
+
 @pytest.mark.skipif(
     not ENGINE_BIN.exists(), reason="bin/flowforge-engine not built; run make build"
 )
