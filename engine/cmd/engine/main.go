@@ -78,6 +78,7 @@ func run() int {
 	metrics := &api.Metrics{}
 
 	execSrv := api.NewExecutionServer(manager, registry, logger, cfg.HeartbeatInterval, cfg.LeaseTTL)
+	execSrv.SetAuthProvider(auth)
 	grpcSrv := api.NewGRPCServer(execSrv)
 
 	httpAPI := api.NewHTTPServer(manager, registry, auth, metrics)
