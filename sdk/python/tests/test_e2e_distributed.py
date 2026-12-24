@@ -626,3 +626,81 @@ def test_wal_restart_recovers_pending_workflow(
         if worker_thread is not None:
             worker_thread.join(timeout=2.0)
         _stop_process(proc)
+
+
+@pytest.mark.skipif(
+    not ENGINE_BIN.exists(), reason="bin/flowforge-engine not built; run make build"
+)
+def test_wal_restart_recovers_running_workflow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    marker = tmp_path / "wal_running_started.flag"
+    (tmp_path / "wal_running_tasks.py").write_text(
+        "\n".join(
+            [
+                "import time",
+                "from pathlib import Path",
+                "from flowforge import task",
+                "",
+                "@task(cache=False, retries=1)",
+                "def long_step(flag_path: str) -> str:",
+                "    p = Path(flag_path)",
+                "    first_run = not p.exists()",
+                "    p.write_text('started', encoding='utf-8')",
+                "    if first_run:",
+                "        time.sleep(10.0)",
+                "    return 'settled'",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    http_port = _free_port()
+    grpc_port = _free_port()
+    proc = _start_engine(tmp_path, http_port, grpc_port)
+    worker_proc: subprocess.Popen[str] | None = None
+
+    try:
+        http_url = f"http://127.0.0.1:{http_port}"
+        _wait_engine_healthy(http_url)
+        worker_proc = _start_worker_subprocess(grpc_port, extra_pythonpath=str(tmp_path))
+
+        import importlib
+
+        sys.modules.pop("wal_running_tasks", None)
+        mod = importlib.import_module("wal_running_tasks")
+
+        @workflow(name="wal_running_wf")
+        def wal_running_wf(flag_path: str = str(marker)) -> str:
+            return mod.long_step(flag_path)  # type: ignore[no-any-return]
+
+        cfg = FlowforgeConfig(
+            coordinator_http_url=http_url,
+            coordinator_grpc_addr=f"127.0.0.1:{grpc_port}",
+            auth_token=ENGINE_TOKEN,
+        )
+        with FlowforgeClient(cfg) as client:
+            wf_id = client.submit_workflow(wal_running_wf.compile(flag_path=str(marker)))[
+                "workflow_id"
+            ]
+            deadline = time.monotonic() + 15.0
+            while time.monotonic() < deadline and not marker.exists():
+                time.sleep(0.05)
+            assert marker.exists(), "worker never started the long task"
+
+            # Crash both processes mid-task, then restart the coordinator
+            # from WAL and a fresh worker: the task must run to completion.
+            _stop_process(proc, kill=True)
+            proc = _start_engine(tmp_path, http_port, grpc_port)
+            _stop_process(worker_proc, kill=True)
+            worker_proc = None
+            _wait_engine_healthy(http_url)
+            worker_proc = _start_worker_subprocess(grpc_port, extra_pythonpath=str(tmp_path))
+
+            final = _wait_workflow_status(client, wf_id, ("COMPLETED", "FAILED"), timeout_s=30.0)
+            assert final["status"] == "COMPLETED", final
+    finally:
+        if worker_proc is not None:
+            _stop_process(worker_proc, kill=True)
+        _stop_process(proc)
