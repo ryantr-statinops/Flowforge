@@ -945,3 +945,26 @@ func TestSubmitEmptyWorkflowCompletesImmediately(t *testing.T) {
 		t.Fatalf("expected immediately completed empty workflow, got %+v (ok=%v)", snap, ok)
 	}
 }
+
+func TestManagerBoundsFinishedWorkflowSnapshots(t *testing.T) {
+	mgr := NewManager(NewRegistry(15*time.Second), nil, nil)
+	mgr.maxFinishedRuns = 2
+	ctx := context.Background()
+	for _, wfID := range []string{"wf_oldest", "wf_middle", "wf_newest"} {
+		if _, err := mgr.SubmitWorkflow(ctx, &WorkflowSubmission{
+			WorkflowID: wfID,
+			Name:       "bounded_finished",
+			Version:    "1.0.0",
+		}); err != nil {
+			t.Fatalf("submit %s: %v", wfID, err)
+		}
+	}
+	if _, ok := mgr.GetWorkflow("wf_oldest"); ok {
+		t.Fatal("expected oldest finished snapshot to be evicted")
+	}
+	for _, wfID := range []string{"wf_middle", "wf_newest"} {
+		if _, ok := mgr.GetWorkflow(wfID); !ok {
+			t.Fatalf("expected finished snapshot %s to be retained", wfID)
+		}
+	}
+}
