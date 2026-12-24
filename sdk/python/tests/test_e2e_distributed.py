@@ -769,3 +769,65 @@ def test_postgres_restart_recovers_pending_workflow(
         if worker_thread is not None:
             worker_thread.join(timeout=2.0)
         _stop_process(proc)
+
+
+@pytest.mark.skipif(
+    not ENGINE_BIN.exists(), reason="bin/flowforge-engine not built; run make build"
+)
+def test_terminal_workflow_stays_terminal_after_wal_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_simple_task_module(tmp_path, "wal_terminal_tasks", "inc")
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    http_port = _free_port()
+    grpc_port = _free_port()
+    proc = _start_engine(tmp_path, http_port, grpc_port)
+    worker: FlowforgeWorker | None = None
+    worker_thread: threading.Thread | None = None
+
+    try:
+        http_url = f"http://127.0.0.1:{http_port}"
+        _wait_engine_healthy(http_url)
+
+        worker = FlowforgeWorker(
+            coordinator_addr=f"127.0.0.1:{grpc_port}",
+            cpu_cores=2,
+            auth_token=ENGINE_TOKEN,
+        )
+        worker_thread = threading.Thread(target=worker.run_forever, daemon=True)
+        worker_thread.start()
+
+        import importlib
+
+        sys.modules.pop("wal_terminal_tasks", None)
+        mod = importlib.import_module("wal_terminal_tasks")
+
+        @workflow(name="wal_terminal_wf")
+        def wal_terminal_wf(value: int = 41) -> int:
+            return mod.inc(value)  # type: ignore[no-any-return]
+
+        cfg = FlowforgeConfig(
+            coordinator_http_url=http_url,
+            coordinator_grpc_addr=f"127.0.0.1:{grpc_port}",
+            auth_token=ENGINE_TOKEN,
+        )
+        with FlowforgeClient(cfg) as client:
+            wf_id = client.submit_workflow(wal_terminal_wf.compile(value=41))["workflow_id"]
+            final = _wait_workflow_status(client, wf_id, ("COMPLETED", "FAILED"))
+            assert final["status"] == "COMPLETED", final
+
+            _stop_process(proc, kill=True)
+            proc = _start_engine(tmp_path, http_port, grpc_port)
+            _wait_engine_healthy(http_url)
+
+            after = client.get_workflow(wf_id)
+            assert after["status"] == "COMPLETED", after
+            tasks = after.get("tasks") or []
+            assert tasks and tasks[0].get("status") == "COMPLETED", after
+    finally:
+        if worker is not None:
+            worker.stop()
+        if worker_thread is not None:
+            worker_thread.join(timeout=2.0)
+        _stop_process(proc)
