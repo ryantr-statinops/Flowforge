@@ -831,3 +831,78 @@ def test_terminal_workflow_stays_terminal_after_wal_restart(
         if worker_thread is not None:
             worker_thread.join(timeout=2.0)
         _stop_process(proc)
+
+
+@pytest.mark.skipif(
+    not ENGINE_BIN.exists(), reason="bin/flowforge-engine not built; run make build"
+)
+def test_cancel_running_task(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    marker = tmp_path / "cancel_started.flag"
+    (tmp_path / "cancel_tasks.py").write_text(
+        "\n".join(
+            [
+                "import time",
+                "from pathlib import Path",
+                "from flowforge import task",
+                "",
+                "@task(cache=False, retries=1)",
+                "def long_step(flag_path: str) -> str:",
+                "    Path(flag_path).write_text('started', encoding='utf-8')",
+                "    time.sleep(3.0)",
+                "    return 'settled'",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    http_port = _free_port()
+    grpc_port = _free_port()
+    proc = _start_engine(tmp_path, http_port, grpc_port)
+    worker: FlowforgeWorker | None = None
+    worker_thread: threading.Thread | None = None
+
+    try:
+        http_url = f"http://127.0.0.1:{http_port}"
+        _wait_engine_healthy(http_url)
+
+        worker = FlowforgeWorker(
+            coordinator_addr=f"127.0.0.1:{grpc_port}",
+            cpu_cores=2,
+            auth_token=ENGINE_TOKEN,
+        )
+        worker_thread = threading.Thread(target=worker.run_forever, daemon=True)
+        worker_thread.start()
+
+        import importlib
+
+        sys.modules.pop("cancel_tasks", None)
+        mod = importlib.import_module("cancel_tasks")
+
+        @workflow(name="cancel_wf")
+        def cancel_wf(flag_path: str = str(marker)) -> str:
+            return mod.long_step(flag_path)  # type: ignore[no-any-return]
+
+        cfg = FlowforgeConfig(
+            coordinator_http_url=http_url,
+            coordinator_grpc_addr=f"127.0.0.1:{grpc_port}",
+            auth_token=ENGINE_TOKEN,
+        )
+        with FlowforgeClient(cfg) as client:
+            wf_id = client.submit_workflow(cancel_wf.compile(flag_path=str(marker)))["workflow_id"]
+            deadline = time.monotonic() + 15.0
+            while time.monotonic() < deadline and not marker.exists():
+                time.sleep(0.05)
+            assert marker.exists(), "worker never started the long task"
+
+            resp = client.cancel_workflow(wf_id)
+            assert resp["status"] == "CANCELLED", resp
+
+            final = _wait_workflow_status(client, wf_id, ("CANCELLED", "FAILED", "COMPLETED"))
+            assert final["status"] == "CANCELLED", final
+    finally:
+        if worker is not None:
+            worker.stop()
+        if worker_thread is not None:
+            worker_thread.join(timeout=2.0)
+        _stop_process(proc)
