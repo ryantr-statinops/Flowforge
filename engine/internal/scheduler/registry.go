@@ -9,13 +9,15 @@ import (
 
 // Lease represents an active task execution lease granted to a worker.
 type Lease struct {
-	GrantedAt  time.Time
-	ExpiresAt  time.Time
-	LeaseID    string
-	WorkflowID string
-	WorkerID   string
-	TaskID     string
-	NodeID     graph.NodeID
+	GrantedAt    time.Time
+	ExpiresAt    time.Time
+	MemoryCostMB int64
+	LeaseID      string
+	WorkflowID   string
+	WorkerID     string
+	TaskID       string
+	NodeID       graph.NodeID
+	CPUCost      int32
 }
 
 // WorkerSession represents a connected worker capable of receiving task leases.
@@ -138,6 +140,8 @@ func (r *Registry) AcquireWorker(lease *Lease, req ResourceSpec) (*WorkerSession
 		w.AvailableCPU -= cpuCost
 		w.AvailableMemMB -= memCost
 		w.ActiveLeaseCount++
+		lease.CPUCost = cpuCost
+		lease.MemoryCostMB = memCost
 		lease.WorkerID = w.WorkerID
 		lease.GrantedAt = time.Now()
 		lease.ExpiresAt = lease.GrantedAt.Add(r.leaseTTL)
@@ -147,8 +151,9 @@ func (r *Registry) AcquireWorker(lease *Lease, req ResourceSpec) (*WorkerSession
 	return nil, false
 }
 
-// ReleaseLease removes a lease and restores the worker's available capacity.
-func (r *Registry) ReleaseLease(leaseID string, req ResourceSpec) (*Lease, bool) {
+// ReleaseLease removes a lease and restores the worker's available capacity
+// using the resource costs recorded when the lease was granted.
+func (r *Registry) ReleaseLease(leaseID string) (*Lease, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -159,11 +164,11 @@ func (r *Registry) ReleaseLease(leaseID string, req ResourceSpec) (*Lease, bool)
 	delete(r.leases, leaseID)
 
 	if w, exists := r.workers[lease.WorkerID]; exists {
-		cpuCost := req.CPUCores
+		cpuCost := lease.CPUCost
 		if cpuCost <= 0 {
 			cpuCost = 1
 		}
-		memCost := req.MemoryMB
+		memCost := lease.MemoryCostMB
 		if memCost <= 0 {
 			memCost = 256
 		}
