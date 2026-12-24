@@ -58,11 +58,24 @@ func NewRegistry(leaseTTL time.Duration) *Registry {
 func (r *Registry) Register(session *WorkerSession) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if session.TotalCPUCores < 0 {
+		session.TotalCPUCores = 0
+	}
+	if session.TotalMemoryMB < 0 {
+		session.TotalMemoryMB = 0
+	}
 	if session.AvailableCPU <= 0 {
+		session.AvailableCPU = session.TotalCPUCores
+	} else if session.TotalCPUCores > 0 && session.AvailableCPU > session.TotalCPUCores {
 		session.AvailableCPU = session.TotalCPUCores
 	}
 	if session.AvailableMemMB <= 0 {
 		session.AvailableMemMB = session.TotalMemoryMB
+	} else if session.TotalMemoryMB > 0 && session.AvailableMemMB > session.TotalMemoryMB {
+		session.AvailableMemMB = session.TotalMemoryMB
+	}
+	if session.ActiveLeaseCount < 0 {
+		session.ActiveLeaseCount = 0
 	}
 	session.LastHeartbeat = time.Now()
 	r.workers[session.WorkerID] = session
@@ -96,9 +109,15 @@ func (r *Registry) RenewHeartbeat(workerID string, availCPU int32, availMem int6
 	now := time.Now()
 	w.LastHeartbeat = now
 	if availCPU > 0 {
+		if w.TotalCPUCores > 0 && availCPU > w.TotalCPUCores {
+			availCPU = w.TotalCPUCores
+		}
 		w.AvailableCPU = availCPU
 	}
 	if availMem > 0 {
+		if w.TotalMemoryMB > 0 && availMem > w.TotalMemoryMB {
+			availMem = w.TotalMemoryMB
+		}
 		w.AvailableMemMB = availMem
 	}
 
@@ -116,6 +135,14 @@ func (r *Registry) AcquireWorker(lease *Lease, req ResourceSpec) (*WorkerSession
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	cpuCost := req.CPUCores
+	if cpuCost <= 0 {
+		cpuCost = 1
+	}
+	memCost := req.MemoryMB
+	if memCost <= 0 {
+		memCost = 256
+	}
 	for _, w := range r.workers {
 		if w.PushAssignment == nil {
 			continue
@@ -123,19 +150,11 @@ func (r *Registry) AcquireWorker(lease *Lease, req ResourceSpec) (*WorkerSession
 		if req.GPURequired && !w.GPUAvailable {
 			continue
 		}
-		if req.CPUCores > 0 && w.AvailableCPU < req.CPUCores {
+		if w.AvailableCPU < cpuCost {
 			continue
 		}
-		if req.MemoryMB > 0 && w.AvailableMemMB < req.MemoryMB {
+		if w.AvailableMemMB < memCost {
 			continue
-		}
-		cpuCost := req.CPUCores
-		if cpuCost <= 0 {
-			cpuCost = 1
-		}
-		memCost := req.MemoryMB
-		if memCost <= 0 {
-			memCost = 256
 		}
 		w.AvailableCPU -= cpuCost
 		w.AvailableMemMB -= memCost
