@@ -263,3 +263,109 @@ def test_multi_worker_preemption_failover(tmp_path: Path, monkeypatch: pytest.Mo
             proc.wait(timeout=3.0)
         except subprocess.TimeoutExpired:
             proc.kill()
+
+
+@pytest.mark.skipif(
+    not ENGINE_BIN.exists(), reason="bin/flowforge-engine not built; run make build"
+)
+def test_trace_id_propagates_from_submit_to_logs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task_mod = tmp_path / "trace_e2e_tasks.py"
+    task_mod.write_text(
+        "\n".join(
+            [
+                "from flowforge import task",
+                "",
+                "@task(cache=False)",
+                "def traced_step(value: int) -> int:",
+                '    print(f"traced step {value}")',
+                "    return value + 1",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    http_port = _free_port()
+    grpc_port = _free_port()
+    env = os.environ.copy()
+    env["FLOWFORGE_HTTP_ADDR"] = f"127.0.0.1:{http_port}"
+    env["FLOWFORGE_GRPC_ADDR"] = f"127.0.0.1:{grpc_port}"
+    env["FLOWFORGE_ARTIFACT_DIR"] = str(tmp_path / "artifacts")
+    env["FLOWFORGE_AUTH_TOKEN"] = "e2e-secret-token"
+
+    proc = subprocess.Popen(
+        [str(ENGINE_BIN)],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    worker: FlowforgeWorker | None = None
+    worker_thread: threading.Thread | None = None
+
+    try:
+        http_url = f"http://127.0.0.1:{http_port}"
+        deadline = time.monotonic() + 10.0
+        while time.monotonic() < deadline:
+            try:
+                if httpx.get(f"{http_url}/healthz", timeout=0.5).status_code == 200:
+                    break
+            except httpx.HTTPError:
+                time.sleep(0.05)
+        else:
+            pytest.fail("Go engine did not become healthy in time")
+
+        worker = FlowforgeWorker(
+            coordinator_addr=f"127.0.0.1:{grpc_port}",
+            cpu_cores=2,
+            auth_token="e2e-secret-token",
+        )
+        worker_thread = threading.Thread(target=worker.run_forever, daemon=True)
+        worker_thread.start()
+
+        import importlib
+
+        sys.modules.pop("trace_e2e_tasks", None)
+        mod = importlib.import_module("trace_e2e_tasks")
+
+        @workflow(name="trace_wf")
+        def trace_wf(value: int = 41) -> int:
+            return mod.traced_step(value)  # type: ignore[no-any-return]
+
+        cfg = FlowforgeConfig(
+            coordinator_http_url=http_url,
+            coordinator_grpc_addr=f"127.0.0.1:{grpc_port}",
+            auth_token="e2e-secret-token",
+        )
+        trace_id = "e2e-trace-20261224"
+        with FlowforgeClient(cfg) as client:
+            spec = trace_wf.compile(value=41)
+            sub = client.submit_workflow(spec, trace_id=trace_id)
+            assert sub["trace_id"] == trace_id
+            wf_id = sub["workflow_id"]
+
+            status = ""
+            for _ in range(100):
+                status = str(client.get_workflow(wf_id)["status"])
+                if status in ("COMPLETED", "FAILED"):
+                    break
+                time.sleep(0.05)
+            assert status == "COMPLETED"
+            assert client.get_workflow(wf_id)["trace_id"] == trace_id
+
+            logs_resp = client.get_logs(wf_id)
+            entries = logs_resp["logs"]
+            assert entries, "expected streamed task logs"
+            assert all(entry.get("trace_id") == trace_id for entry in entries)
+            assert any("traced step 41" in entry["line"] for entry in entries)
+    finally:
+        if worker is not None:
+            worker.stop()
+        if worker_thread is not None:
+            worker_thread.join(timeout=2.0)
+        proc.terminate()
+        try:
+            proc.wait(timeout=3.0)
+        except subprocess.TimeoutExpired:
+            proc.kill()
