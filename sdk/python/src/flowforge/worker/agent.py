@@ -226,6 +226,7 @@ class FlowforgeWorker:
                         "completion": {
                             "lease_id": lease_id,
                             "task_id": task_id,
+                            "trace_id": trace_id,
                             "status": "PREEMPTED",
                             "error_message": res.error_message or "worker preempted",
                             "execution_time_ms": elapsed_ms,
@@ -242,6 +243,7 @@ class FlowforgeWorker:
                         "completion": {
                             "lease_id": lease_id,
                             "task_id": task_id,
+                            "trace_id": trace_id,
                             "status": "SUCCESS",
                             "execution_time_ms": elapsed_ms,
                             "output_artifacts": res.output_artifacts,
@@ -255,6 +257,7 @@ class FlowforgeWorker:
                         "completion": {
                             "lease_id": lease_id,
                             "task_id": task_id,
+                            "trace_id": trace_id,
                             "status": "FAILED",
                             "error_message": res.error_message,
                             "execution_time_ms": elapsed_ms,
@@ -280,6 +283,7 @@ class FlowforgeWorker:
             completion = {
                 "lease_id": lease_id,
                 "task_id": task_id,
+                "trace_id": trace_id,
                 "status": "SUCCESS",
                 "execution_time_ms": elapsed_ms,
                 "output_artifacts": out_artifacts,
@@ -289,6 +293,7 @@ class FlowforgeWorker:
             completion = {
                 "lease_id": lease_id,
                 "task_id": task_id,
+                "trace_id": trace_id,
                 "status": "FAILED",
                 "error_message": str(exc),
                 "execution_time_ms": elapsed_ms,

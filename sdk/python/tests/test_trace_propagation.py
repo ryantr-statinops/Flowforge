@@ -56,3 +56,4 @@ def test_worker_reads_trace_id_from_lease(tmp_path: Path, monkeypatch: pytest.Mo
     )
     assert worker._last_trace_id == "worker-trace-001"
     assert message["completion"]["status"] == "SUCCESS"
+    assert message["completion"]["trace_id"] == "worker-trace-001"
