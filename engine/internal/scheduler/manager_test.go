@@ -336,3 +336,133 @@ func TestManagerFailedDispatchDoesNotStrandGPUOnlyTask(t *testing.T) {
 		t.Fatalf("expected COMPLETED workflow, got %+v (ok=%v)", snap, ok)
 	}
 }
+
+func dispatchSingleTask(
+	t *testing.T,
+	mgr *Manager,
+	reg *Registry,
+	assigned chan TaskAssignment,
+	workflowID string,
+) (string, TaskAssignment) {
+	t.Helper()
+	reg.Register(&WorkerSession{
+		WorkerID:       "w1",
+		TotalCPUCores:  4,
+		TotalMemoryMB:  4096,
+		PushAssignment: func(a TaskAssignment) error { assigned <- a; return nil },
+	})
+	ctx := context.Background()
+	wfID, err := mgr.SubmitWorkflow(ctx, &WorkflowSubmission{
+		WorkflowID: workflowID,
+		Name:       "ownership_test",
+		Version:    "1.0.0",
+		Tasks: []TaskSubmission{
+			{TaskID: "t1", Entrypoint: "m:t1", Resources: ResourceSpec{CPUCores: 1, MemoryMB: 64}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("submit error: %v", err)
+	}
+	if dispatched := mgr.DispatchReady(ctx); dispatched != 1 {
+		t.Fatalf("expected one dispatch, got %d", dispatched)
+	}
+	return wfID, <-assigned
+}
+
+func TestManagerRejectsMismatchedTaskReport(t *testing.T) {
+	reg := NewRegistry(15 * time.Second)
+	mgr := NewManager(reg, nil, nil)
+	assigned := make(chan TaskAssignment, 1)
+	wfID, assignment := dispatchSingleTask(t, mgr, reg, assigned, "wf_report_mismatch")
+	ctx := context.Background()
+
+	if err := mgr.HandleTaskReport(ctx, &TaskReport{
+		LeaseID: assignment.LeaseID,
+		TaskID:  "other",
+		Status:  "SUCCESS",
+	}); !errors.Is(err, ErrLeaseMismatch) {
+		t.Fatalf("expected task mismatch, got %v", err)
+	}
+	if err := mgr.HandleTaskReport(ctx, &TaskReport{
+		LeaseID:  assignment.LeaseID,
+		WorkerID: "w-other",
+		TaskID:   "t1",
+		Status:   "SUCCESS",
+	}); !errors.Is(err, ErrLeaseMismatch) {
+		t.Fatalf("expected worker mismatch, got %v", err)
+	}
+
+	snap, ok := mgr.GetWorkflow(wfID)
+	if !ok || snap.Tasks[0].Status != "RUNNING" {
+		t.Fatalf("expected task to remain RUNNING after mismatched reports, got %+v", snap)
+	}
+	if err := mgr.HandleTaskReport(ctx, &TaskReport{
+		LeaseID:  assignment.LeaseID,
+		WorkerID: "w1",
+		TaskID:   "t1",
+		Status:   "SUCCESS",
+	}); err != nil {
+		t.Fatalf("expected correct report to succeed, got %v", err)
+	}
+}
+
+func TestManagerRejectsUnknownLeaseForRunningTask(t *testing.T) {
+	reg := NewRegistry(15 * time.Second)
+	mgr := NewManager(reg, nil, nil)
+	assigned := make(chan TaskAssignment, 1)
+	wfID, assignment := dispatchSingleTask(t, mgr, reg, assigned, "wf_report_unknown_lease")
+	ctx := context.Background()
+
+	if err := mgr.HandleTaskReport(ctx, &TaskReport{
+		LeaseID: "lease_missing",
+		TaskID:  "t1",
+		Status:  "SUCCESS",
+	}); !errors.Is(err, ErrLeaseNotFound) {
+		t.Fatalf("expected unknown lease error, got %v", err)
+	}
+	snap, ok := mgr.GetWorkflow(wfID)
+	if !ok || snap.Tasks[0].Status != "RUNNING" {
+		t.Fatalf("expected task to remain RUNNING, got %+v", snap)
+	}
+
+	if err := mgr.HandleTaskReport(ctx, &TaskReport{
+		LeaseID: assignment.LeaseID,
+		TaskID:  "t1",
+		Status:  "SUCCESS",
+	}); err != nil {
+		t.Fatalf("expected correct report to succeed, got %v", err)
+	}
+}
+
+func TestManagerIgnoresDuplicateAndLateTaskReports(t *testing.T) {
+	reg := NewRegistry(15 * time.Second)
+	mgr := NewManager(reg, nil, nil)
+	assigned := make(chan TaskAssignment, 1)
+	wfID, assignment := dispatchSingleTask(t, mgr, reg, assigned, "wf_report_duplicate")
+	ctx := context.Background()
+	report := &TaskReport{
+		LeaseID:  assignment.LeaseID,
+		WorkerID: "w1",
+		TaskID:   "t1",
+		Status:   "SUCCESS",
+	}
+	if err := mgr.HandleTaskReport(ctx, report); err != nil {
+		t.Fatalf("first report error: %v", err)
+	}
+	if err := mgr.HandleTaskReport(ctx, report); err != nil {
+		t.Fatalf("duplicate report should be ignored, got %v", err)
+	}
+	if err := mgr.HandleTaskReport(ctx, &TaskReport{
+		LeaseID:  assignment.LeaseID,
+		WorkerID: "w1",
+		TaskID:   "t1",
+		Status:   "FAILED",
+	}); err != nil {
+		t.Fatalf("late failed report should be ignored, got %v", err)
+	}
+
+	snap, ok := mgr.GetWorkflow(wfID)
+	if !ok || snap.Status != "COMPLETED" || snap.Tasks[0].Status != "COMPLETED" || snap.Tasks[0].Attempts != 1 {
+		t.Fatalf("unexpected snapshot after duplicate reports: %+v (ok=%v)", snap, ok)
+	}
+}
