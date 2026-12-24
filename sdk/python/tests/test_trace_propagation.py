@@ -25,12 +25,27 @@ def _write_task_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.syspath_prepend(str(tmp_path))
 
 
+class _FakeLogsChannel:
+    def __init__(self) -> None:
+        self.sent: list[dict[str, Any]] = []
+
+    def stream_unary(self, method: str, **_kwargs: Any) -> Any:
+        def call(chunks: Any, metadata: Any = None) -> dict[str, Any]:
+            self.sent = list(chunks)
+            return {"received_chunks": len(self.sent)}
+
+        return call
+
+
 def _run_lease(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lease: dict[str, Any]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    lease: dict[str, Any],
+    channel: Any = None,
 ) -> tuple[FlowforgeWorker, dict[str, Any]]:
     _write_task_module(tmp_path, monkeypatch)
     worker = FlowforgeWorker(isolate_subprocess=False, auth_token="t")
-    worker._execute_lease(lease)
+    worker._execute_lease(lease, channel)
     message: dict[str, Any] = worker._outbound.get(timeout=5)
     return worker, message
 
@@ -57,3 +72,26 @@ def test_worker_reads_trace_id_from_lease(tmp_path: Path, monkeypatch: pytest.Mo
     assert worker._last_trace_id == "worker-trace-001"
     assert message["completion"]["status"] == "SUCCESS"
     assert message["completion"]["trace_id"] == "worker-trace-001"
+
+
+def test_worker_includes_trace_id_in_log_chunks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    channel = _FakeLogsChannel()
+    _run_lease(
+        tmp_path,
+        monkeypatch,
+        {
+            "lease_id": "lease_2",
+            "workflow_id": "wf_trace",
+            "task_id": "compute",
+            "entrypoint": "trace_tasks:compute",
+            "params_json": '{"x": 7}',
+            "trace_id": "worker-trace-002",
+        },
+        channel=channel,
+    )
+    assert channel.sent, "expected at least one streamed log chunk"
+    for chunk in channel.sent:
+        assert chunk["trace_id"] == "worker-trace-002"
+        assert chunk["workflow_id"] == "wf_trace"
