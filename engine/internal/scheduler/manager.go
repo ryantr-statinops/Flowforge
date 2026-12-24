@@ -25,6 +25,8 @@ var (
 	ErrLeaseNotFound = errors.New("lease not found")
 	// ErrLeaseMismatch is returned when a task report does not match its lease.
 	ErrLeaseMismatch = errors.New("lease mismatch")
+	// ErrInvalidWorkflowSubmission is returned when a workflow submission is invalid.
+	ErrInvalidWorkflowSubmission = errors.New("invalid workflow submission")
 )
 
 type taskRuntime struct {
@@ -117,15 +119,103 @@ func (m *Manager) repository() storage.Repository {
 	return m.repo
 }
 
+func cloneWorkflowSubmission(sub *WorkflowSubmission) *WorkflowSubmission {
+	if sub == nil {
+		return nil
+	}
+	clone := *sub
+	if sub.Tasks != nil {
+		clone.Tasks = make([]TaskSubmission, len(sub.Tasks))
+		for i, task := range sub.Tasks {
+			copied := task
+			if task.Dependencies != nil {
+				copied.Dependencies = append([]string(nil), task.Dependencies...)
+			}
+			if task.DependencyInputs != nil {
+				copied.DependencyInputs = make(map[string]string, len(task.DependencyInputs))
+				for key, value := range task.DependencyInputs {
+					copied.DependencyInputs[key] = value
+				}
+			}
+			if task.Params != nil {
+				copied.Params = append(json.RawMessage(nil), task.Params...)
+			}
+			clone.Tasks[i] = copied
+		}
+	}
+	return &clone
+}
+
+func validateWorkflowSubmission(sub *WorkflowSubmission) error {
+	if sub == nil {
+		return fmt.Errorf("submit workflow: nil submission")
+	}
+	if sub.ConcurrencyLimit < 0 {
+		return fmt.Errorf("submit workflow %q: %w", sub.WorkflowID, ErrInvalidWorkflowSubmission)
+	}
+	for _, task := range sub.Tasks {
+		if task.Resources.CPUCores < 0 || task.Resources.MemoryMB < 0 {
+			return fmt.Errorf("submit workflow %q task %q resources: %w", sub.WorkflowID, task.TaskID, ErrInvalidWorkflowSubmission)
+		}
+		if task.RetryPolicy.BackoffInitialMs < 0 {
+			return fmt.Errorf("submit workflow %q task %q retry policy: %w", sub.WorkflowID, task.TaskID, ErrInvalidWorkflowSubmission)
+		}
+		if task.TimeoutSeconds < 0 || task.EstimatedDurationMs < 0 {
+			return fmt.Errorf("submit workflow %q task %q timing: %w", sub.WorkflowID, task.TaskID, ErrInvalidWorkflowSubmission)
+		}
+		if task.Operator != "" && task.Operator != "python_function" {
+			return fmt.Errorf("submit workflow %q task %q operator %q: %w", sub.WorkflowID, task.TaskID, task.Operator, ErrInvalidWorkflowSubmission)
+		}
+		dependencies := make(map[string]struct{}, len(task.Dependencies))
+		for _, dependency := range task.Dependencies {
+			dependencies[dependency] = struct{}{}
+		}
+		for input, dependency := range task.DependencyInputs {
+			if input == "" {
+				return fmt.Errorf("submit workflow %q task %q dependency input name: %w", sub.WorkflowID, task.TaskID, ErrInvalidWorkflowSubmission)
+			}
+			if _, ok := dependencies[dependency]; !ok {
+				return fmt.Errorf("submit workflow %q task %q dependency input %q: %w", sub.WorkflowID, task.TaskID, input, ErrInvalidWorkflowSubmission)
+			}
+		}
+	}
+	return nil
+}
+
+func normalizeTaskSubmission(task *TaskSubmission) {
+	if task.RetryPolicy.MaxAttempts <= 0 {
+		task.RetryPolicy.MaxAttempts = 1
+	}
+	if task.IsQualityGate {
+		task.RetryPolicy.MaxAttempts = 1
+	}
+	if task.RetryPolicy.BackoffInitialMs <= 0 {
+		task.RetryPolicy.BackoffInitialMs = 1000
+	}
+	if task.RetryPolicy.BackoffMultiplier < 1 {
+		task.RetryPolicy.BackoffMultiplier = 2
+	}
+}
+
 // SubmitWorkflow validates the DAG, builds its ExecutionState, and triggers immediate dispatch.
 func (m *Manager) SubmitWorkflow(ctx context.Context, sub *WorkflowSubmission) (string, error) {
-	if sub.WorkflowID == "" {
-		sub.WorkflowID = fmt.Sprintf("wf_%s_%d", sub.Name, time.Now().UnixNano())
+	if sub == nil {
+		return "", fmt.Errorf("submit workflow: %w", ErrInvalidWorkflowSubmission)
+	}
+	submission := cloneWorkflowSubmission(sub)
+	if submission.WorkflowID == "" {
+		submission.WorkflowID = fmt.Sprintf("wf_%s_%d", submission.Name, time.Now().UnixNano())
+	}
+	if err := validateWorkflowSubmission(submission); err != nil {
+		return "", err
+	}
+	for i := range submission.Tasks {
+		normalizeTaskSubmission(&submission.Tasks[i])
 	}
 
-	specs := make([]graph.NodeSpec, len(sub.Tasks))
-	for i := range sub.Tasks {
-		t := &sub.Tasks[i]
+	specs := make([]graph.NodeSpec, len(submission.Tasks))
+	for i := range submission.Tasks {
+		t := &submission.Tasks[i]
 		specs[i] = graph.NodeSpec{
 			ID:                  t.TaskID,
 			Dependencies:        t.Dependencies,
@@ -136,24 +226,20 @@ func (m *Manager) SubmitWorkflow(ctx context.Context, sub *WorkflowSubmission) (
 
 	dag, err := graph.BuildDAG(specs)
 	if err != nil {
-		return "", fmt.Errorf("submit workflow %q: %w", sub.WorkflowID, err)
+		return "", fmt.Errorf("submit workflow %q: %w", submission.WorkflowID, err)
 	}
 	state, err := graph.NewExecutionState(dag)
 	if err != nil {
-		return "", fmt.Errorf("submit workflow %q: %w", sub.WorkflowID, err)
+		return "", fmt.Errorf("submit workflow %q: %w", submission.WorkflowID, err)
 	}
 
-	tasks := make([]taskRuntime, len(sub.Tasks))
-	for i := range sub.Tasks {
-		t := &sub.Tasks[i]
-		if t.RetryPolicy.MaxAttempts <= 0 {
-			t.RetryPolicy.MaxAttempts = 1
-		}
-		tasks[i] = taskRuntime{spec: *t}
+	tasks := make([]taskRuntime, len(submission.Tasks))
+	for i := range submission.Tasks {
+		tasks[i] = taskRuntime{spec: submission.Tasks[i]}
 	}
 
 	run := &workflowRun{
-		sub:       *sub,
+		sub:       *submission,
 		dag:       dag,
 		state:     state,
 		tasks:     tasks,
@@ -163,30 +249,30 @@ func (m *Manager) SubmitWorkflow(ctx context.Context, sub *WorkflowSubmission) (
 	}
 
 	m.mu.Lock()
-	if _, exists := m.runs[sub.WorkflowID]; exists {
+	if _, exists := m.runs[submission.WorkflowID]; exists {
 		m.mu.Unlock()
-		return "", fmt.Errorf("submit workflow %q: %w", sub.WorkflowID, ErrDuplicateWorkflow)
+		return "", fmt.Errorf("submit workflow %q: %w", submission.WorkflowID, ErrDuplicateWorkflow)
 	}
-	m.runs[sub.WorkflowID] = run
-	m.activeIDs = append(m.activeIDs, sub.WorkflowID)
+	m.runs[submission.WorkflowID] = run
+	m.activeIDs = append(m.activeIDs, submission.WorkflowID)
 	repo := m.repo
 	m.mu.Unlock()
 
 	if repo != nil {
-		rawSpec, err := json.Marshal(sub)
+		rawSpec, err := json.Marshal(submission)
 		if err != nil {
-			return "", fmt.Errorf("marshal workflow %q: %w", sub.WorkflowID, err)
+			return "", fmt.Errorf("marshal workflow %q: %w", submission.WorkflowID, err)
 		}
 		if err := repo.SaveWorkflow(ctx, &storage.WorkflowRecord{
-			WorkflowID:   sub.WorkflowID,
-			Name:         sub.Name,
-			Version:      sub.Version,
-			PartitionKey: sub.Metadata.PartitionKey,
+			WorkflowID:   submission.WorkflowID,
+			Name:         submission.Name,
+			Version:      submission.Version,
+			PartitionKey: submission.Metadata.PartitionKey,
 			Status:       "RUNNING",
 			RawSpecJSON:  string(rawSpec),
 			CreatedAt:    run.createdAt,
 		}); err != nil {
-			return "", fmt.Errorf("persist workflow %q: %w", sub.WorkflowID, err)
+			return "", fmt.Errorf("persist workflow %q: %w", submission.WorkflowID, err)
 		}
 	}
 
@@ -194,13 +280,13 @@ func (m *Manager) SubmitWorkflow(ctx context.Context, sub *WorkflowSubmission) (
 		m.audit.LogEvent(ctx, &extensions.AuditEvent{
 			Timestamp:  time.Now(),
 			EventType:  "WORKFLOW_SUBMITTED",
-			WorkflowID: sub.WorkflowID,
-			Detail:     sub.Name,
+			WorkflowID: submission.WorkflowID,
+			Detail:     submission.Name,
 		})
 	}
 
 	m.TriggerDispatch()
-	return sub.WorkflowID, nil
+	return submission.WorkflowID, nil
 }
 
 // TriggerDispatch signals the reactive dispatcher without blocking.
