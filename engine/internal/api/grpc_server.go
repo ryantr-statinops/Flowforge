@@ -6,15 +6,20 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	"github.com/ryantr-statinops/Flowforge/engine/internal/extensions"
 	"github.com/ryantr-statinops/Flowforge/engine/internal/scheduler"
 )
+
+type principalContextKey struct{}
 
 // JSONCodec enables JSON-encoded payloads over standard HTTP/2 gRPC streams
 // without requiring generated protoc bindings during early development.
@@ -85,6 +90,7 @@ type CoordinatorMessageEnvelope struct {
 type ExecutionServer struct {
 	manager     *scheduler.Manager
 	registry    *scheduler.Registry
+	auth        extensions.AuthProvider
 	logs        *LogStore
 	logger      *slog.Logger
 	heartbeatMs int32
@@ -114,17 +120,87 @@ func (s *ExecutionServer) LogStore() *LogStore {
 	return s.logs
 }
 
+// SetAuthProvider attaches the bearer-token provider used by gRPC interceptors.
+func (s *ExecutionServer) SetAuthProvider(auth extensions.AuthProvider) {
+	s.auth = auth
+}
+
+func (s *ExecutionServer) authenticate(ctx context.Context) (context.Context, error) {
+	if s.auth == nil {
+		return nil, status.Error(codes.Unauthenticated, "authentication not configured")
+	}
+	md, ok := metadata.FromIncomingContext(ctx)
+	if !ok {
+		return nil, status.Error(codes.Unauthenticated, "missing authorization metadata")
+	}
+	values := md.Get("authorization")
+	if len(values) == 0 || strings.TrimSpace(values[0]) == "" {
+		return nil, status.Error(codes.Unauthenticated, "missing authorization token")
+	}
+	token := strings.TrimSpace(values[0])
+	if len(token) > len("bearer ") && strings.EqualFold(token[:len("bearer ")], "bearer ") {
+		token = strings.TrimSpace(token[len("bearer "):])
+	}
+	principal, ok := s.auth.Authenticate(token)
+	if !ok {
+		return nil, status.Error(codes.Unauthenticated, "invalid authorization token")
+	}
+	return context.WithValue(ctx, principalContextKey{}, principal), nil
+}
+
+func (s *ExecutionServer) unaryAuthInterceptor(
+	ctx context.Context,
+	req any,
+	_ *grpc.UnaryServerInfo,
+	handler grpc.UnaryHandler,
+) (any, error) {
+	authCtx, err := s.authenticate(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return handler(authCtx, req)
+}
+
+type authenticatedStream struct {
+	grpc.ServerStream
+	ctx context.Context
+}
+
+func (s *authenticatedStream) Context() context.Context {
+	return s.ctx
+}
+
+func (s *ExecutionServer) streamAuthInterceptor(
+	_ any,
+	stream grpc.ServerStream,
+	_ *grpc.StreamServerInfo,
+	handler grpc.StreamHandler,
+) error {
+	authCtx, err := s.authenticate(stream.Context())
+	if err != nil {
+		return err
+	}
+	return handler(s, &authenticatedStream{ServerStream: stream, ctx: authCtx})
+}
+
 // NewGRPCServer builds a configured *grpc.Server with the JSON codec and ExecutionService.
 func NewGRPCServer(execSrv *ExecutionServer) *grpc.Server {
-	srv := grpc.NewServer(grpc.ForceServerCodec(JSONCodec{}))
+	srv := grpc.NewServer(
+		grpc.ForceServerCodec(JSONCodec{}),
+		grpc.UnaryInterceptor(execSrv.unaryAuthInterceptor),
+		grpc.StreamInterceptor(execSrv.streamAuthInterceptor),
+	)
 	srv.RegisterService(&executionServiceDesc, execSrv)
 	return srv
 }
 
 func (s *ExecutionServer) RegisterWorker(
-	_ context.Context,
+	ctx context.Context,
 	req *WorkerRegistrationRequest,
 ) (*WorkerRegistrationResponse, error) {
+	if _, err := s.authenticate(ctx); err != nil {
+		return nil, err
+	}
 	if req.WorkerID == "" {
 		return &WorkerRegistrationResponse{Accepted: false, RejectReason: "worker_id is required"}, nil
 	}
@@ -146,7 +222,10 @@ func (s *ExecutionServer) RegisterWorker(
 }
 
 func (s *ExecutionServer) EstablishSession(stream grpc.ServerStream) error {
-	ctx := stream.Context()
+	ctx, err := s.authenticate(stream.Context())
+	if err != nil {
+		return err
+	}
 	var sendMu sync.Mutex
 	var boundWorkerID string
 
@@ -220,6 +299,9 @@ func (s *ExecutionServer) EstablishSession(stream grpc.ServerStream) error {
 
 // StreamTaskLogs receives client-streamed TaskLogChunk messages from workers.
 func (s *ExecutionServer) StreamTaskLogs(stream grpc.ServerStream) error {
+	if _, err := s.authenticate(stream.Context()); err != nil {
+		return err
+	}
 	var count uint64
 	for {
 		var chunk TaskLogChunk
