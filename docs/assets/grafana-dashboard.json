@@ -32,6 +32,36 @@
           "legendFormat": "dispatched"
         }
       ]
+    },
+    {
+      "type": "stat",
+      "title": "Tasks Completed",
+      "targets": [
+        {
+          "expr": "flowforge_tasks_completed_total",
+          "legendFormat": "completed"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Tasks Failed",
+      "targets": [
+        {
+          "expr": "flowforge_tasks_failed_total",
+          "legendFormat": "failed"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Tasks Cached",
+      "targets": [
+        {
+          "expr": "flowforge_tasks_cached_total",
+          "legendFormat": "cached"
+        }
+      ]
     }
   ]
 }
