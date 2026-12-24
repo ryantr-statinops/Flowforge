@@ -283,10 +283,12 @@ func TestRegistryEdgeBranches(t *testing.T) {
 	if !reg.HasAvailableWorker() {
 		t.Fatal("expected remaining capacity to report an available worker")
 	}
-	// Removing the worker first means capacity restore must tolerate a
-	// missing session without panicking.
-	reg.Unregister("w1")
-	if _, ok := reg.ReleaseLease("lease-edge"); !ok {
+	// Capacity restore must tolerate a lease whose worker session is gone
+	// (Unregister already reaps leases, so plant one directly).
+	reg.mu.Lock()
+	reg.leases["l-ghost"] = &Lease{LeaseID: "l-ghost", WorkflowID: "wf-edge", TaskID: "t1", WorkerID: "ghost", CPUCost: 1, MemoryCostMB: 64}
+	reg.mu.Unlock()
+	if _, ok := reg.ReleaseLease("l-ghost"); !ok {
 		t.Fatal("expected lease release to succeed even without the worker session")
 	}
 	// Register clamps negative capacity and oversized availability.
