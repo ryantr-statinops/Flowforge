@@ -651,6 +651,7 @@ func (m *Manager) handleTaskReport(
 			}
 			return fmt.Errorf("mark completed: %w", err)
 		}
+		m.tasksCompleted.Add(1)
 	case "PREEMPTED":
 		if err := targetRun.state.Requeue(nodeID); err != nil {
 			if errors.Is(err, graph.ErrInvalidTransition) {
