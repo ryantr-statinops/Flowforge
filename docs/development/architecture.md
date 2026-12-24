@@ -12,30 +12,32 @@ The repository is organized into two primary trees: `engine/` (compiled Go runti
 Flowforge/
 ├── engine/                       # Core Go Execution Engine
 │   ├── cmd/
-│   │   ├── coordinator/          # Main entrypoint: HTTP API + gRPC Server
-│   │   └── flowforge/            # Developer CLI tool (submit, replay, status)
+│   │   └── engine/               # Main entrypoint: HTTP API + gRPC Server
 │   │
-│   ├── api/
-│   │   └── proto/                # Protocol Buffers execution contracts
+│   ├── internal/
+│   │   ├── api/                 # HTTP handlers and gRPC service implementation
+│   │   ├── cache/               # Cryptographic Merkle DAG hasher and cache index
+│   │   ├── config/              # Environment-based runtime configuration
+│   │   ├── extensions/          # Auth, audit, and extension interfaces
+│   │   ├── graph/               # Pure DSA: Node, Adjacency List, Kahn Sort, DFS
+│   │   ├── scheduler/           # Reactive engine, registry, leases, recovery
+│   │   └── storage/             # Persistence (File WAL and PostgreSQL drivers)
 │   │
-│   └── internal/
-│       ├── graph/                # Pure DSA: Node, Adjacency List, Kahn Sort, DFS
-│       ├── scheduler/            # Reactive engine: O(1) indegree decrement, Max-Heap
-│       ├── lease/                # Worker registry, 15s lease manager, heartbeat probe
-│       ├── cache/                # Cryptographic Merkle DAG hasher and cache index
-│       ├── state/                # Relational persistence (SQLite and PostgreSQL drivers)
-│       └── storage/              # Content-addressed artifact store (S3, MinIO, FS)
+│   └── (proto contract lives at repository root: proto/flowforge/v1/engine.proto)
 │
-└── sdk/python/flowforge/         # Python Client Library & Worker Runtime
-    ├── task.py                   # @task decorator & TaskDefinition
-    ├── workflow.py               # @workflow decorator & DAG compilation
-    ├── ast_hasher.py             # AST bytecode normalization and SHA-256 hasher
-    ├── local_runner.py           # In-process topological test runner
-    ├── serializer.py             # Canonical JSON DAG serializer
+└── sdk/python/src/flowforge/      # Python Client Library & Worker Runtime
+    ├── client.py                 # Coordinator HTTP client
+    ├── cli.py                    # flowforge CLI
+    ├── dag.py                    # DAG compilation
+    ├── decorators.py             # @task and @workflow
+    ├── hashing.py                # AST hashing
+    ├── models.py                 # Data models
+    ├── runner/
+    │   └── local.py              # In-process test runner
+    ├── io/                      # Columnar and database helpers
     └── worker/
-        ├── daemon.py             # gRPC worker loop connecting to Coordinator
-        ├── executor.py           # Subprocess task sandbox spawner
-        └── heartbeat.py          # Periodic 5s heartbeat dispatcher
+        ├── agent.py              # gRPC worker loop
+        └── sandbox.py            # Subprocess task sandbox
 ```
 
 ---
