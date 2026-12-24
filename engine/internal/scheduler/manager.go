@@ -514,7 +514,55 @@ func (m *Manager) handleTaskReport(
 }
 
 func (m *Manager) handleUnknownLeaseReport(report *TaskReport) error {
+	if m.isTerminalReport(report) {
+		return nil
+	}
 	return fmt.Errorf("handle task report %q lease %q: %w", report.TaskID, report.LeaseID, ErrLeaseNotFound)
+}
+
+func (m *Manager) isTerminalReport(report *TaskReport) bool {
+	if report.TaskID == "" {
+		return false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if report.WorkflowID != "" {
+		run := m.runs[report.WorkflowID]
+		if run == nil || run.dag == nil || run.state == nil {
+			return false
+		}
+		id, ok := run.dag.Lookup(report.TaskID)
+		if !ok {
+			return false
+		}
+		st, err := run.state.NodeStatus(id)
+		return err == nil && isTerminalNodeState(st)
+	}
+	found := false
+	for _, run := range m.runs {
+		if run == nil || run.dag == nil || run.state == nil {
+			continue
+		}
+		id, ok := run.dag.Lookup(report.TaskID)
+		if !ok {
+			continue
+		}
+		found = true
+		st, err := run.state.NodeStatus(id)
+		if err != nil || !isTerminalNodeState(st) {
+			return false
+		}
+	}
+	return found
+}
+
+func isTerminalNodeState(st graph.NodeState) bool {
+	switch st {
+	case graph.StateCompleted, graph.StateCached, graph.StateFailed, graph.StateCancelled:
+		return true
+	default:
+		return false
+	}
 }
 
 // CancelWorkflow marks an active workflow as cancelled.
