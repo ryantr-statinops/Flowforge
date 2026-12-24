@@ -25,6 +25,7 @@ type Lease struct {
 type WorkerSession struct {
 	LastHeartbeat    time.Time
 	PushAssignment   func(TaskAssignment) error
+	PushCancellation func(TaskCancellationOrder) error
 	WorkerID         string
 	Hostname         string
 	TotalMemoryMB    int64
@@ -244,6 +245,33 @@ func (r *Registry) ReapExpiredLeases(now time.Time) []*Lease {
 		}
 	}
 	return expired
+}
+
+// LeasesByWorkflow returns copies of active leases for a workflow.
+func (r *Registry) LeasesByWorkflow(workflowID string) []*Lease {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	leases := make([]*Lease, 0)
+	for _, lease := range r.leases {
+		if lease.WorkflowID != workflowID {
+			continue
+		}
+		cp := *lease
+		leases = append(leases, &cp)
+	}
+	return leases
+}
+
+// WorkerByID returns a copy of a registered worker session.
+func (r *Registry) WorkerByID(workerID string) (*WorkerSession, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	worker, ok := r.workers[workerID]
+	if !ok {
+		return nil, false
+	}
+	cp := *worker
+	return &cp, true
 }
 
 // ActiveLeaseCount returns the number of active leases for a workflow.

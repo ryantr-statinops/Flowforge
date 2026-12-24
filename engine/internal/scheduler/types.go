@@ -72,6 +72,14 @@ type TaskAssignment struct {
 	LeaseExpirationUnixMs int64             `json:"lease_expiration_unix_ms"`
 }
 
+// TaskCancellationOrder asks a worker to stop a leased task.
+type TaskCancellationOrder struct {
+	LeaseID    string `json:"lease_id"`
+	WorkflowID string `json:"workflow_id"`
+	TaskID     string `json:"task_id"`
+	Reason     string `json:"reason,omitempty"`
+}
+
 // TaskReport is sent by a worker when a leased task finishes or is preempted.
 type TaskReport struct {
 	OutputArtifacts map[string]string `json:"output_artifacts,omitempty"`
