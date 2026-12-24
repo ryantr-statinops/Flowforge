@@ -111,6 +111,7 @@ type WorkflowSnapshot struct {
 	Name         string         `json:"name"`
 	Version      string         `json:"version"`
 	PartitionKey string         `json:"partition_key,omitempty"`
+	TraceID      string         `json:"trace_id,omitempty"`
 	Status       string         `json:"status"`
 	CreatedAt    time.Time      `json:"created_at"`
 	FinishedAt   *time.Time     `json:"finished_at,omitempty"`

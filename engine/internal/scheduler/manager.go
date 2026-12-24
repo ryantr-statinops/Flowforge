@@ -888,6 +888,7 @@ func (m *Manager) GetWorkflow(workflowID string) (*WorkflowSnapshot, bool) {
 		Name:         run.sub.Name,
 		Version:      run.sub.Version,
 		PartitionKey: run.sub.Metadata.PartitionKey,
+		TraceID:      run.sub.TraceID,
 		Status:       run.status,
 		CreatedAt:    run.createdAt,
 		FinishedAt:   run.finishedAt,

@@ -210,8 +210,10 @@ func (s *HTTPServer) handleSubmitWorkflow(w http.ResponseWriter, r *http.Request
 	}
 
 	s.metrics.WorkflowsSubmitted.Add(1)
+	w.Header().Set(scheduler.TraceIDHeader, sub.TraceID)
 	writeJSON(w, http.StatusAccepted, map[string]string{
 		"workflow_id": wfID,
+		"trace_id":    sub.TraceID,
 		"status":      "RUNNING",
 	})
 }
