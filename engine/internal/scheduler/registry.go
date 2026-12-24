@@ -15,6 +15,7 @@ type Lease struct {
 	WorkflowID   string
 	WorkerID     string
 	TaskID       string
+	TraceID      string
 	MemoryCostMB int64
 	NodeID       graph.NodeID
 	CPUCost      int32

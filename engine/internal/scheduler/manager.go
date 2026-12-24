@@ -461,6 +461,7 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 				LeaseID:    leaseID,
 				WorkflowID: run.sub.WorkflowID,
 				TaskID:     taskRT.spec.TaskID,
+				TraceID:    run.sub.TraceID,
 				NodeID:     nodeID,
 			}
 			if taskRT.spec.TimeoutSeconds > 0 {
@@ -822,6 +823,7 @@ func (m *Manager) CancelWorkflow(ctx context.Context, workflowID string) error {
 				LeaseID:    lease.LeaseID,
 				WorkflowID: lease.WorkflowID,
 				TaskID:     lease.TaskID,
+				TraceID:    run.sub.TraceID,
 				Reason:     "workflow cancelled",
 			}
 			if err := worker.PushCancellation(order); err != nil {

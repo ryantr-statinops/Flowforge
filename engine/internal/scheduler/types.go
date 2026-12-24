@@ -79,6 +79,7 @@ type TaskCancellationOrder struct {
 	LeaseID    string `json:"lease_id"`
 	WorkflowID string `json:"workflow_id"`
 	TaskID     string `json:"task_id"`
+	TraceID    string `json:"trace_id,omitempty"`
 	Reason     string `json:"reason,omitempty"`
 }
 
