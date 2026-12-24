@@ -704,3 +704,68 @@ def test_wal_restart_recovers_running_workflow(
         if worker_proc is not None:
             _stop_process(worker_proc, kill=True)
         _stop_process(proc)
+
+
+@pytest.mark.skipif(
+    not ENGINE_BIN.exists(), reason="bin/flowforge-engine not built; run make build"
+)
+@pytest.mark.skipif(
+    not os.environ.get("FLOWFORGE_TEST_POSTGRES_DSN"),
+    reason="FLOWFORGE_TEST_POSTGRES_DSN not set; PostgreSQL restart drill skipped",
+)
+def test_postgres_restart_recovers_pending_workflow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dsn = os.environ["FLOWFORGE_TEST_POSTGRES_DSN"]
+    _write_simple_task_module(tmp_path, "pg_pending_tasks", "inc")
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    http_port = _free_port()
+    grpc_port = _free_port()
+    overrides = {"FLOWFORGE_DB_DRIVER": "postgres", "FLOWFORGE_DB_DSN": dsn}
+    proc = _start_engine(tmp_path, http_port, grpc_port, **overrides)
+    worker: FlowforgeWorker | None = None
+    worker_thread: threading.Thread | None = None
+
+    try:
+        http_url = f"http://127.0.0.1:{http_port}"
+        _wait_engine_healthy(http_url)
+
+        import importlib
+
+        sys.modules.pop("pg_pending_tasks", None)
+        mod = importlib.import_module("pg_pending_tasks")
+
+        @workflow(name="pg_pending_wf")
+        def pg_pending_wf(value: int = 41) -> int:
+            return mod.inc(value)  # type: ignore[no-any-return]
+
+        cfg = FlowforgeConfig(
+            coordinator_http_url=http_url,
+            coordinator_grpc_addr=f"127.0.0.1:{grpc_port}",
+            auth_token=ENGINE_TOKEN,
+        )
+        with FlowforgeClient(cfg) as client:
+            wf_id = client.submit_workflow(pg_pending_wf.compile(value=41))["workflow_id"]
+            assert client.get_workflow(wf_id)["status"] == "RUNNING"
+
+            _stop_process(proc, kill=True)
+            proc = _start_engine(tmp_path, http_port, grpc_port, **overrides)
+            _wait_engine_healthy(http_url)
+
+            worker = FlowforgeWorker(
+                coordinator_addr=f"127.0.0.1:{grpc_port}",
+                cpu_cores=2,
+                auth_token=ENGINE_TOKEN,
+            )
+            worker_thread = threading.Thread(target=worker.run_forever, daemon=True)
+            worker_thread.start()
+
+            final = _wait_workflow_status(client, wf_id, ("COMPLETED", "FAILED"))
+            assert final["status"] == "COMPLETED", final
+    finally:
+        if worker is not None:
+            worker.stop()
+        if worker_thread is not None:
+            worker_thread.join(timeout=2.0)
+        _stop_process(proc)

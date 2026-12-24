@@ -79,6 +79,22 @@ jobs:
   distributed-e2e:
     name: Distributed E2E & Proto Check
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: flowforge
+          POSTGRES_PASSWORD: flowforge_password
+          POSTGRES_DB: flowforge
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U flowforge -d flowforge"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      FLOWFORGE_TEST_POSTGRES_DSN: "postgres://flowforge:flowforge_password@localhost:5432/flowforge?sslmode=disable"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
