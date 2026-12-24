@@ -480,6 +480,7 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 				Entrypoint:            taskRT.spec.Entrypoint,
 				ParamsJSON:            string(taskRT.spec.Params),
 				PartitionKey:          run.sub.Metadata.PartitionKey,
+				TraceID:               run.sub.TraceID,
 				InputArtifacts:        inputArts,
 				LeaseExpirationUnixMs: lease.ExpiresAt.UnixMilli(),
 			}

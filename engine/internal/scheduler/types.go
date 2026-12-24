@@ -53,6 +53,7 @@ type WorkflowMetadata struct {
 // WorkflowSubmission mirrors the canonical WorkflowSpec JSON payload.
 type WorkflowSubmission struct {
 	Metadata         WorkflowMetadata `json:"metadata"`
+	TraceID          string           `json:"trace_id,omitempty"`
 	WorkflowID       string           `json:"workflow_id"`
 	Name             string           `json:"name"`
 	Version          string           `json:"version"`
@@ -69,6 +70,7 @@ type TaskAssignment struct {
 	Entrypoint            string            `json:"entrypoint"`
 	ParamsJSON            string            `json:"params_json"`
 	PartitionKey          string            `json:"partition_key,omitempty"`
+	TraceID               string            `json:"trace_id,omitempty"`
 	LeaseExpirationUnixMs int64             `json:"lease_expiration_unix_ms"`
 }
 
