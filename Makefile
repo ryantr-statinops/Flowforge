@@ -47,9 +47,12 @@ test-bench: ## Run Go benchmarks
 	@echo "==> Running Go micro-benchmarks..."
 	@if [ -d "engine" ]; then cd engine && go test -benchmem -bench=. ./...; fi
 
-coverage: ## Enforce Go per-package coverage gates (api/storage/scheduler/cache >= 85%)
+coverage: ## Enforce coverage gates (Go packages >= 85%; Python total >= 85% plus module floors)
 	@echo "==> Checking Go coverage gates..."
 	@bash scripts/check_go_coverage.sh
+	@echo "==> Checking Python coverage gates..."
+	@cd sdk/python && uv run --extra quant pytest tests -q --cov-report=json:coverage.json
+	@python3 scripts/check_python_coverage.py sdk/python/coverage.json
 
 test-e2e: build ## Build engine binary and run distributed Python-Go E2E tests
 	@echo "==> Running distributed E2E integration tests..."
