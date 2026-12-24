@@ -55,12 +55,15 @@ class FlowforgeWorker:
         cpu_cores: int | None = None,
         memory_mb: int = 4096,
         isolate_subprocess: bool = True,
+        auth_token: str | None = None,
     ) -> None:
         self.coordinator_addr = coordinator_addr
         self.worker_id = worker_id or f"worker_{uuid.uuid4().hex[:8]}"
         self.cpu_cores = cpu_cores or (os.cpu_count() or 2)
         self.memory_mb = memory_mb
         self.isolate_subprocess = isolate_subprocess
+        self.auth_token = auth_token if auth_token is not None else os.getenv("FLOWFORGE_AUTH_TOKEN")
+        self._session_token: str | None = None
         self._stop_event = threading.Event()
         self._preempted = threading.Event()
         self._active_lock = threading.Lock()
@@ -103,10 +106,15 @@ class FlowforgeWorker:
                     "total_memory_mb": self.memory_mb,
                     "gpu_available": False,
                     "version": "0.1.0",
-                }
+                },
+                metadata=self._rpc_metadata(include_session=False),
             )
             if not reg_resp.get("accepted"):
                 raise RuntimeError(f"Worker registration rejected: {reg_resp.get('reject_reason')}")
+            session_token = str(reg_resp.get("session_token") or "")
+            if not session_token:
+                raise RuntimeError("Worker registration did not return a session token")
+            self._session_token = session_token
 
             heartbeat_sec = max(1.0, float(reg_resp.get("heartbeat_interval_ms", 5000)) / 1000.0)
             self._outbound.put({"worker_id": self.worker_id})
@@ -122,7 +130,10 @@ class FlowforgeWorker:
                 response_deserializer=_json_deserialize,
             )
 
-            responses = session_rpc(self._outbound_iter())
+            responses = session_rpc(
+                self._outbound_iter(),
+                metadata=self._rpc_metadata(include_session=True),
+            )
             for msg in responses:
                 if self._stop_event.is_set():
                     break
@@ -132,6 +143,15 @@ class FlowforgeWorker:
         finally:
             self._stop_event.set()
             channel.close()
+
+    def _rpc_metadata(self, *, include_session: bool) -> list[tuple[str, str]]:
+        metadata: list[tuple[str, str]] = []
+        if self.auth_token:
+            metadata.append(("authorization", f"Bearer {self.auth_token}"))
+        if include_session and self._session_token:
+            metadata.append(("x-worker-id", self.worker_id))
+            metadata.append(("x-worker-token", self._session_token))
+        return metadata
 
     def _outbound_iter(self) -> Iterator[dict[str, Any]]:
         while True:
@@ -179,6 +199,15 @@ class FlowforgeWorker:
             stdout_text = res.stdout
             stderr_text = res.stderr
 
+            self._flush_logs(
+                channel=channel,
+                lease_id=lease_id,
+                workflow_id=workflow_id,
+                task_id=task_id,
+                attempt=attempt,
+                stdout_text=stdout_text,
+                stderr_text=stderr_text,
+            )
             if res.preempted or self._preempted.is_set():
                 self._outbound.put(
                     {
@@ -191,14 +220,6 @@ class FlowforgeWorker:
                             "execution_time_ms": elapsed_ms,
                         },
                     }
-                )
-                self._flush_logs(
-                    channel=channel,
-                    workflow_id=workflow_id,
-                    task_id=task_id,
-                    attempt=attempt,
-                    stdout_text=stdout_text,
-                    stderr_text=stderr_text,
                 )
                 self.stop()
                 return
@@ -229,18 +250,11 @@ class FlowforgeWorker:
                         },
                     }
                 )
-            self._flush_logs(
-                channel=channel,
-                workflow_id=workflow_id,
-                task_id=task_id,
-                attempt=attempt,
-                stdout_text=stdout_text,
-                stderr_text=stderr_text,
-            )
             return
 
         stdout_buf = io.StringIO()
         stderr_buf = io.StringIO()
+        completion: dict[str, Any]
         try:
             fn = _resolve_entrypoint(entrypoint)
             params: dict[str, Any] = orjson.loads(params_raw) if params_raw else {}
@@ -252,47 +266,38 @@ class FlowforgeWorker:
                 out_artifacts["return"] = result
             elif result is not None:
                 out_artifacts["return_json"] = orjson.dumps(result).decode("utf-8")
-
-            self._outbound.put(
-                {
-                    "worker_id": self.worker_id,
-                    "completion": {
-                        "lease_id": lease_id,
-                        "task_id": task_id,
-                        "status": "SUCCESS",
-                        "execution_time_ms": elapsed_ms,
-                        "output_artifacts": out_artifacts,
-                    },
-                }
-            )
+            completion = {
+                "lease_id": lease_id,
+                "task_id": task_id,
+                "status": "SUCCESS",
+                "execution_time_ms": elapsed_ms,
+                "output_artifacts": out_artifacts,
+            }
         except (QualityGateError, Exception) as exc:
             elapsed_ms = (time.perf_counter_ns() - start_ns) // 1_000_000
-            self._outbound.put(
-                {
-                    "worker_id": self.worker_id,
-                    "completion": {
-                        "lease_id": lease_id,
-                        "task_id": task_id,
-                        "status": "FAILED",
-                        "error_message": str(exc),
-                        "execution_time_ms": elapsed_ms,
-                    },
-                }
-            )
-        finally:
-            self._flush_logs(
-                channel=channel,
-                workflow_id=workflow_id,
-                task_id=task_id,
-                attempt=attempt,
-                stdout_text=stdout_buf.getvalue(),
-                stderr_text=stderr_buf.getvalue(),
-            )
+            completion = {
+                "lease_id": lease_id,
+                "task_id": task_id,
+                "status": "FAILED",
+                "error_message": str(exc),
+                "execution_time_ms": elapsed_ms,
+            }
+        self._flush_logs(
+            channel=channel,
+            lease_id=lease_id,
+            workflow_id=workflow_id,
+            task_id=task_id,
+            attempt=attempt,
+            stdout_text=stdout_buf.getvalue(),
+            stderr_text=stderr_buf.getvalue(),
+        )
+        self._outbound.put({"worker_id": self.worker_id, "completion": completion})
 
     def _flush_logs(
         self,
         *,
         channel: grpc.Channel | None,
+        lease_id: str,
         workflow_id: str,
         task_id: str,
         attempt: int,
@@ -309,6 +314,7 @@ class FlowforgeWorker:
                     {
                         "workflow_id": workflow_id,
                         "task_id": task_id,
+                        "lease_id": lease_id,
                         "attempt": attempt,
                         "timestamp_unix_ms": now_ms,
                         "stream": stream_name,
@@ -323,6 +329,9 @@ class FlowforgeWorker:
                 request_serializer=_json_serialize,
                 response_deserializer=_json_deserialize,
             )
-            stream_logs_rpc(iter(chunks))
+            stream_logs_rpc(
+                iter(chunks),
+                metadata=self._rpc_metadata(include_session=True),
+            )
         except grpc.RpcError:
             pass
