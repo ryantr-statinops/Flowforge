@@ -195,7 +195,11 @@ func (s *HTTPServer) handleSubmitWorkflow(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	wfID, err := s.manager.SubmitWorkflow(r.Context(), &sub)
+	if header := r.Header.Get(scheduler.TraceIDHeader); scheduler.ValidTraceID(header) {
+		sub.TraceID = header
+	}
+	sub.TraceID = scheduler.NormalizeTraceID(sub.TraceID)
+	wfID, err := s.manager.SubmitWorkflow(scheduler.WithTraceID(r.Context(), sub.TraceID), &sub)
 	if err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, scheduler.ErrDuplicateWorkflow) {
