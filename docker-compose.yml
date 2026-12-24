@@ -35,6 +35,7 @@ services:
       FLOWFORGE_HTTP_ADDR: ":8080"
       FLOWFORGE_GRPC_ADDR: ":9090"
       FLOWFORGE_LEASE_TTL_MS: "15000"
+      FLOWFORGE_AUTH_TOKEN: ${FLOWFORGE_AUTH_TOKEN:?FLOWFORGE_AUTH_TOKEN is required}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz || exit 1"]
       interval: 5s
@@ -53,6 +54,7 @@ services:
     environment:
       FLOWFORGE_GRPC_ADDR: "engine:9090"
       FLOWFORGE_WORKER_CONCURRENCY: 4
+      FLOWFORGE_AUTH_TOKEN: ${FLOWFORGE_AUTH_TOKEN:?FLOWFORGE_AUTH_TOKEN is required}
 
 volumes:
   postgres_data:

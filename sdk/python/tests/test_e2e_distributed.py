@@ -53,7 +53,7 @@ def test_distributed_engine_worker_e2e(tmp_path: Path, monkeypatch: pytest.Monke
     env["FLOWFORGE_HTTP_ADDR"] = f"127.0.0.1:{http_port}"
     env["FLOWFORGE_GRPC_ADDR"] = f"127.0.0.1:{grpc_port}"
     env["FLOWFORGE_ARTIFACT_DIR"] = str(tmp_path / "artifacts")
-    env.pop("FLOWFORGE_AUTH_TOKEN", None)
+    env["FLOWFORGE_AUTH_TOKEN"] = "e2e-secret-token"
 
     proc = subprocess.Popen(
         [str(ENGINE_BIN)],
@@ -77,7 +77,11 @@ def test_distributed_engine_worker_e2e(tmp_path: Path, monkeypatch: pytest.Monke
         else:
             pytest.fail("Go engine did not become healthy in time")
 
-        worker = FlowforgeWorker(coordinator_addr=f"127.0.0.1:{grpc_port}", cpu_cores=2)
+        worker = FlowforgeWorker(
+            coordinator_addr=f"127.0.0.1:{grpc_port}",
+            cpu_cores=2,
+            auth_token="e2e-secret-token",
+        )
         worker_thread = threading.Thread(target=worker.run_forever, daemon=True)
         worker_thread.start()
 
@@ -91,7 +95,9 @@ def test_distributed_engine_worker_e2e(tmp_path: Path, monkeypatch: pytest.Monke
             return mod.price_asset(symbol)  # type: ignore[no-any-return]
 
         cfg = FlowforgeConfig(
-            coordinator_http_url=http_url, coordinator_grpc_addr=f"127.0.0.1:{grpc_port}"
+            coordinator_http_url=http_url,
+            coordinator_grpc_addr=f"127.0.0.1:{grpc_port}",
+            auth_token="e2e-secret-token",
         )
         with FlowforgeClient(cfg) as client:
             spec1 = quant_wf.compile(symbol="BTC-USDT")
@@ -169,7 +175,7 @@ def test_multi_worker_preemption_failover(tmp_path: Path, monkeypatch: pytest.Mo
     env["FLOWFORGE_HTTP_ADDR"] = f"127.0.0.1:{http_port}"
     env["FLOWFORGE_GRPC_ADDR"] = f"127.0.0.1:{grpc_port}"
     env["FLOWFORGE_ARTIFACT_DIR"] = str(tmp_path / "artifacts")
-    env.pop("FLOWFORGE_AUTH_TOKEN", None)
+    env["FLOWFORGE_AUTH_TOKEN"] = "e2e-secret-token"
 
     proc = subprocess.Popen(
         [str(ENGINE_BIN)],
@@ -194,7 +200,12 @@ def test_multi_worker_preemption_failover(tmp_path: Path, monkeypatch: pytest.Mo
         else:
             pytest.fail("Go engine did not become healthy in time")
 
-        w1 = FlowforgeWorker(coordinator_addr=f"127.0.0.1:{grpc_port}", worker_id="w1", cpu_cores=2)
+        w1 = FlowforgeWorker(
+            coordinator_addr=f"127.0.0.1:{grpc_port}",
+            worker_id="w1",
+            cpu_cores=2,
+            auth_token="e2e-secret-token",
+        )
         t1 = threading.Thread(target=w1.run_forever, daemon=True)
         t1.start()
 
@@ -208,7 +219,9 @@ def test_multi_worker_preemption_failover(tmp_path: Path, monkeypatch: pytest.Mo
             return mod.long_pricing(flag_path)  # type: ignore[no-any-return]
 
         cfg = FlowforgeConfig(
-            coordinator_http_url=http_url, coordinator_grpc_addr=f"127.0.0.1:{grpc_port}"
+            coordinator_http_url=http_url,
+            coordinator_grpc_addr=f"127.0.0.1:{grpc_port}",
+            auth_token="e2e-secret-token",
         )
         with FlowforgeClient(cfg) as client:
             spec = wf.compile(flag_path=str(marker))
@@ -222,7 +235,10 @@ def test_multi_worker_preemption_failover(tmp_path: Path, monkeypatch: pytest.Mo
 
             # Start backup worker w2, then preempt w1 immediately.
             w2 = FlowforgeWorker(
-                coordinator_addr=f"127.0.0.1:{grpc_port}", worker_id="w2", cpu_cores=2
+                coordinator_addr=f"127.0.0.1:{grpc_port}",
+                worker_id="w2",
+                cpu_cores=2,
+                auth_token="e2e-secret-token",
             )
             t2 = threading.Thread(target=w2.run_forever, daemon=True)
             t2.start()

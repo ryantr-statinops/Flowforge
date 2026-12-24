@@ -28,7 +28,14 @@ func run() int {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	cfg := config.LoadFromEnv()
 
-	auth := extensions.TokenAuthProvider{ExpectedToken: cfg.AuthToken}
+	if cfg.AuthToken == "" && !cfg.AllowUnauthenticatedLocal {
+		logger.Error("FLOWFORGE_AUTH_TOKEN is required; set FLOWFORGE_ALLOW_UNAUTHENTICATED_LOCAL=1 only for trusted local development")
+		return 1
+	}
+	auth := extensions.TokenAuthProvider{
+		ExpectedToken:        cfg.AuthToken,
+		AllowUnauthenticated: cfg.AllowUnauthenticatedLocal,
+	}
 	audit := extensions.JSONAuditLogger{Logger: logger}
 	registry := scheduler.NewRegistry(cfg.LeaseTTL)
 	merkleCache := cache.NewMerkleCache()
@@ -71,6 +78,7 @@ func run() int {
 	metrics := &api.Metrics{}
 
 	execSrv := api.NewExecutionServer(manager, registry, logger, cfg.HeartbeatInterval, cfg.LeaseTTL)
+	execSrv.SetAuthProvider(auth)
 	grpcSrv := api.NewGRPCServer(execSrv)
 
 	httpAPI := api.NewHTTPServer(manager, registry, auth, metrics)
@@ -81,6 +89,9 @@ func run() int {
 		Addr:              cfg.HTTPAddr,
 		Handler:           httpAPI.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       cfg.HTTPReadTimeout,
+		WriteTimeout:      cfg.HTTPWriteTimeout,
+		IdleTimeout:       cfg.HTTPIdleTimeout,
 	}
 
 	grpcLis, err := net.Listen("tcp", cfg.GRPCAddr)
