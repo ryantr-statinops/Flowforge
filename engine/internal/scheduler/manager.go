@@ -21,6 +21,10 @@ var (
 	ErrWorkflowNotFound = errors.New("workflow not found")
 	// ErrDuplicateWorkflow is returned when submitting a workflow ID that already exists.
 	ErrDuplicateWorkflow = errors.New("duplicate workflow id")
+	// ErrLeaseNotFound is returned when a task report references an unknown lease.
+	ErrLeaseNotFound = errors.New("lease not found")
+	// ErrLeaseMismatch is returned when a task report does not match its lease.
+	ErrLeaseMismatch = errors.New("lease mismatch")
 )
 
 type taskRuntime struct {
@@ -102,6 +106,12 @@ func (m *Manager) SetRepository(repo storage.Repository) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.repo = repo
+}
+
+func (m *Manager) repository() storage.Repository {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.repo
 }
 
 // SubmitWorkflow validates the DAG, builds its ExecutionState, and triggers immediate dispatch.
@@ -326,32 +336,121 @@ func (m *Manager) requeuePoppedNode(run *workflowRun, nodeID graph.NodeID) error
 
 // HandleTaskReport processes a worker's completion or failure report and triggers downstream dispatch.
 func (m *Manager) HandleTaskReport(ctx context.Context, report *TaskReport) error {
-	m.mu.RLock()
-	var targetRun *workflowRun
-	var nodeID graph.NodeID
-	var found bool
-	for _, r := range m.runs {
-		if id, ok := r.dag.Lookup(report.TaskID); ok && r.status == "RUNNING" {
-			targetRun = r
-			nodeID = id
-			found = true
-			break
+	return m.handleTaskReport(ctx, report, nil, false)
+}
+
+// HandlePreemptedLease requeues a task whose worker session has already been
+// removed from the registry (for example after a gRPC stream disconnect).
+func (m *Manager) HandlePreemptedLease(ctx context.Context, lease *Lease) error {
+	if lease == nil {
+		return fmt.Errorf("handle preempted lease: %w", ErrLeaseMismatch)
+	}
+	cp := *lease
+	report := &TaskReport{
+		LeaseID:      cp.LeaseID,
+		WorkflowID:   cp.WorkflowID,
+		WorkerID:     cp.WorkerID,
+		TaskID:       cp.TaskID,
+		Status:       "PREEMPTED",
+		ErrorMessage: "worker disconnected",
+	}
+	return m.handleTaskReport(ctx, report, &cp, true)
+}
+
+func (m *Manager) handleExpiredLease(ctx context.Context, lease *Lease) error {
+	if lease == nil {
+		return fmt.Errorf("handle expired lease: %w", ErrLeaseMismatch)
+	}
+	cp := *lease
+	report := &TaskReport{
+		LeaseID:      cp.LeaseID,
+		WorkflowID:   cp.WorkflowID,
+		WorkerID:     cp.WorkerID,
+		TaskID:       cp.TaskID,
+		Status:       "FAILED",
+		ErrorMessage: "worker lease expired",
+	}
+	return m.handleTaskReport(ctx, report, &cp, true)
+}
+
+func (m *Manager) handleTaskReport(
+	ctx context.Context,
+	report *TaskReport,
+	leaseSnapshot *Lease,
+	leaseAlreadyReleased bool,
+) error {
+	if report == nil {
+		return fmt.Errorf("handle task report: nil report")
+	}
+
+	lease := leaseSnapshot
+	if lease == nil {
+		if report.LeaseID == "" {
+			return fmt.Errorf("handle task report %q: %w", report.TaskID, ErrLeaseNotFound)
 		}
+		found, ok := m.registry.LeaseByID(report.LeaseID)
+		if !ok {
+			return m.handleUnknownLeaseReport(report)
+		}
+		lease = found
 	}
+	if report.TaskID != "" && report.TaskID != lease.TaskID {
+		return fmt.Errorf("handle task report %q for lease %q: %w", report.TaskID, lease.LeaseID, ErrLeaseMismatch)
+	}
+	if report.WorkflowID != "" && report.WorkflowID != lease.WorkflowID {
+		return fmt.Errorf("handle task report for workflow %q with lease %q: %w", report.WorkflowID, lease.LeaseID, ErrLeaseMismatch)
+	}
+	if report.WorkerID != "" && report.WorkerID != lease.WorkerID {
+		return fmt.Errorf("handle task report from worker %q with lease %q: %w", report.WorkerID, lease.LeaseID, ErrLeaseMismatch)
+	}
+	taskID := lease.TaskID
+
+	m.mu.RLock()
+	targetRun := m.runs[lease.WorkflowID]
 	m.mu.RUnlock()
-
-	if !found {
-		return fmt.Errorf("handle task report %q: %w", report.TaskID, ErrWorkflowNotFound)
+	if targetRun == nil {
+		if !leaseAlreadyReleased {
+			m.registry.ReleaseLease(lease.LeaseID)
+		}
+		return fmt.Errorf("handle task report %q: %w", taskID, ErrWorkflowNotFound)
+	}
+	if int(lease.NodeID) >= len(targetRun.tasks) {
+		if !leaseAlreadyReleased {
+			m.registry.ReleaseLease(lease.LeaseID)
+		}
+		return fmt.Errorf("handle task report %q for lease %q: %w", taskID, lease.LeaseID, ErrLeaseMismatch)
 	}
 
+	nodeID := lease.NodeID
 	taskRT := &targetRun.tasks[nodeID]
-	m.registry.ReleaseLease(report.LeaseID)
+	if !leaseAlreadyReleased {
+		m.registry.ReleaseLease(lease.LeaseID)
+	}
+
+	m.mu.RLock()
+	runStatus := targetRun.status
+	m.mu.RUnlock()
+	if runStatus != "RUNNING" {
+		return nil
+	}
+
+	nodeStatus, err := targetRun.state.NodeStatus(nodeID)
+	if err != nil {
+		return fmt.Errorf("read task state for report %q: %w", taskID, err)
+	}
+	switch nodeStatus {
+	case graph.StateCompleted, graph.StateCached, graph.StateFailed, graph.StateCancelled:
+		return nil
+	case graph.StateRunning:
+	default:
+		return fmt.Errorf("handle task report %q from state %d: %w", taskID, nodeStatus, graph.ErrInvalidTransition)
+	}
 
 	switch report.Status {
 	case "SUCCESS":
 		if len(report.OutputArtifacts) > 0 {
 			m.mu.Lock()
-			targetRun.artifacts[report.TaskID] = report.OutputArtifacts
+			targetRun.artifacts[taskID] = report.OutputArtifacts
 			m.mu.Unlock()
 		}
 		if m.cacheEval != nil && taskRT.spec.CachePolicy.Enabled {
@@ -359,10 +458,16 @@ func (m *Manager) HandleTaskReport(ctx context.Context, report *TaskReport) erro
 			m.cacheEval.Record(&taskRT.spec, upArts, report.OutputArtifacts)
 		}
 		if _, err := targetRun.state.MarkCompleted(nodeID, false); err != nil {
+			if errors.Is(err, graph.ErrInvalidTransition) {
+				return nil
+			}
 			return fmt.Errorf("mark completed: %w", err)
 		}
 	case "PREEMPTED":
 		if err := targetRun.state.Requeue(nodeID); err != nil {
+			if errors.Is(err, graph.ErrInvalidTransition) {
+				return nil
+			}
 			return fmt.Errorf("requeue preempted task: %w", err)
 		}
 		if m.audit != nil {
@@ -370,7 +475,7 @@ func (m *Manager) HandleTaskReport(ctx context.Context, report *TaskReport) erro
 				Timestamp:  time.Now(),
 				EventType:  "TASK_PREEMPTED",
 				WorkflowID: targetRun.sub.WorkflowID,
-				TaskID:     report.TaskID,
+				TaskID:     taskID,
 			})
 		}
 		m.TriggerDispatch()
@@ -378,19 +483,22 @@ func (m *Manager) HandleTaskReport(ctx context.Context, report *TaskReport) erro
 	default:
 		taskRT.recordError(report.ErrorMessage)
 		if _, err := targetRun.state.MarkFailed(nodeID); err != nil {
+			if errors.Is(err, graph.ErrInvalidTransition) {
+				return nil
+			}
 			return fmt.Errorf("mark failed: %w", err)
 		}
 	}
 
-	if m.repo != nil {
+	if repo := m.repository(); repo != nil {
 		st := "COMPLETED"
 		if report.Status != "SUCCESS" {
 			st = "FAILED"
 		}
 		attempts, errMessage := taskRT.snapshot()
-		if err := m.repo.SaveTaskCheckpoint(ctx, &storage.TaskCheckpoint{
+		if err := repo.SaveTaskCheckpoint(ctx, &storage.TaskCheckpoint{
 			WorkflowID:      targetRun.sub.WorkflowID,
-			TaskID:          report.TaskID,
+			TaskID:          taskID,
 			Status:          st,
 			Attempts:        attempts,
 			ErrorMessage:    errMessage,
@@ -403,6 +511,10 @@ func (m *Manager) HandleTaskReport(ctx context.Context, report *TaskReport) erro
 	m.checkWorkflowCompletion(ctx, targetRun)
 	m.TriggerDispatch()
 	return nil
+}
+
+func (m *Manager) handleUnknownLeaseReport(report *TaskReport) error {
+	return fmt.Errorf("handle task report %q lease %q: %w", report.TaskID, report.LeaseID, ErrLeaseNotFound)
 }
 
 // CancelWorkflow marks an active workflow as cancelled.
@@ -526,12 +638,7 @@ func (m *Manager) checkWorkflowCompletion(ctx context.Context, run *workflowRun)
 func (m *Manager) handleExpiredLeases(ctx context.Context, now time.Time) {
 	expired := m.registry.ReapExpiredLeases(now)
 	for _, lease := range expired {
-		if err := m.HandleTaskReport(ctx, &TaskReport{
-			LeaseID:      lease.LeaseID,
-			TaskID:       lease.TaskID,
-			Status:       "FAILED",
-			ErrorMessage: "worker lease expired",
-		}); err != nil {
+		if err := m.handleExpiredLease(ctx, lease); err != nil {
 			slog.Error("handle expired lease",
 				"task_id", lease.TaskID,
 				"lease_id", lease.LeaseID,
