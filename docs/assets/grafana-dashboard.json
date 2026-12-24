@@ -112,6 +112,36 @@
           "legendFormat": "hit ratio"
         }
       ]
+    },
+    {
+      "type": "stat",
+      "title": "Tasks Retried",
+      "targets": [
+        {
+          "expr": "flowforge_tasks_retried_total",
+          "legendFormat": "retried"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Leases Expired",
+      "targets": [
+        {
+          "expr": "flowforge_leases_expired_total",
+          "legendFormat": "expired leases"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Workflows Cancelled",
+      "targets": [
+        {
+          "expr": "flowforge_workflows_cancelled_total",
+          "legendFormat": "cancelled"
+        }
+      ]
     }
   ]
 }
