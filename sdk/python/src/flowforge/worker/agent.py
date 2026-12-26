@@ -32,6 +32,12 @@ def _json_deserialize(raw: bytes) -> dict[str, Any]:
     return data
 
 
+def _lease_trace_id(lease: dict[str, Any]) -> str:
+    """Extract the trace ID the coordinator attached to a lease, if any."""
+    value = lease.get("trace_id")
+    return str(value) if value else ""
+
+
 def _resolve_entrypoint(entrypoint: str) -> Callable[..., Any]:
     if ":" not in entrypoint:
         raise ValueError(f"Invalid entrypoint '{entrypoint}', expected 'module:func'")
@@ -70,6 +76,7 @@ class FlowforgeWorker:
         self._preempted = threading.Event()
         self._active_lock = threading.Lock()
         self._active_proc: subprocess.Popen[str] | None = None
+        self._last_trace_id: str = ""
         self._outbound: queue.Queue[dict[str, Any] | None] = queue.Queue()
 
     def stop(self) -> None:
@@ -179,6 +186,8 @@ class FlowforgeWorker:
     def _execute_lease(self, lease: dict[str, Any], channel: grpc.Channel | None = None) -> None:
         lease_id = str(lease["lease_id"])
         workflow_id = str(lease.get("workflow_id", ""))
+        trace_id = _lease_trace_id(lease)
+        self._last_trace_id = trace_id
         task_id = str(lease["task_id"])
         attempt = int(lease.get("attempt", 1))
         entrypoint = str(lease["entrypoint"])
@@ -206,6 +215,7 @@ class FlowforgeWorker:
                 lease_id=lease_id,
                 workflow_id=workflow_id,
                 task_id=task_id,
+                trace_id=trace_id,
                 attempt=attempt,
                 stdout_text=stdout_text,
                 stderr_text=stderr_text,
@@ -217,6 +227,7 @@ class FlowforgeWorker:
                         "completion": {
                             "lease_id": lease_id,
                             "task_id": task_id,
+                            "trace_id": trace_id,
                             "status": "PREEMPTED",
                             "error_message": res.error_message or "worker preempted",
                             "execution_time_ms": elapsed_ms,
@@ -233,6 +244,7 @@ class FlowforgeWorker:
                         "completion": {
                             "lease_id": lease_id,
                             "task_id": task_id,
+                            "trace_id": trace_id,
                             "status": "SUCCESS",
                             "execution_time_ms": elapsed_ms,
                             "output_artifacts": res.output_artifacts,
@@ -246,6 +258,7 @@ class FlowforgeWorker:
                         "completion": {
                             "lease_id": lease_id,
                             "task_id": task_id,
+                            "trace_id": trace_id,
                             "status": "FAILED",
                             "error_message": res.error_message,
                             "execution_time_ms": elapsed_ms,
@@ -271,6 +284,7 @@ class FlowforgeWorker:
             completion = {
                 "lease_id": lease_id,
                 "task_id": task_id,
+                "trace_id": trace_id,
                 "status": "SUCCESS",
                 "execution_time_ms": elapsed_ms,
                 "output_artifacts": out_artifacts,
@@ -280,6 +294,7 @@ class FlowforgeWorker:
             completion = {
                 "lease_id": lease_id,
                 "task_id": task_id,
+                "trace_id": trace_id,
                 "status": "FAILED",
                 "error_message": str(exc),
                 "execution_time_ms": elapsed_ms,
@@ -289,6 +304,7 @@ class FlowforgeWorker:
             lease_id=lease_id,
             workflow_id=workflow_id,
             task_id=task_id,
+            trace_id=trace_id,
             attempt=attempt,
             stdout_text=stdout_buf.getvalue(),
             stderr_text=stderr_buf.getvalue(),
@@ -302,6 +318,7 @@ class FlowforgeWorker:
         lease_id: str,
         workflow_id: str,
         task_id: str,
+        trace_id: str,
         attempt: int,
         stdout_text: str,
         stderr_text: str,
@@ -317,6 +334,7 @@ class FlowforgeWorker:
                         "workflow_id": workflow_id,
                         "task_id": task_id,
                         "lease_id": lease_id,
+                        "trace_id": trace_id,
                         "attempt": attempt,
                         "timestamp_unix_ms": now_ms,
                         "stream": stream_name,

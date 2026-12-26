@@ -359,7 +359,7 @@ func (s *ExecutionServer) EstablishSession(stream grpc.ServerStream) error {
 			if err := s.manager.HandlePreemptedLease(context.Background(), lease); err != nil && s.logger != nil {
 				s.logger.Warn("failed to preempt orphaned lease",
 					slog.String("task_id", lease.TaskID),
-					slog.String("err", err.Error()))
+					slog.String("error", err.Error()))
 			}
 		}
 		if s.logger != nil {
@@ -397,11 +397,17 @@ func (s *ExecutionServer) EstablishSession(stream grpc.ServerStream) error {
 
 		if msg.Completion != nil {
 			msg.Completion.WorkerID = boundWorkerID
+			if !scheduler.ValidTraceID(msg.Completion.TraceID) {
+				if lease, ok := s.registry.LeaseByID(msg.Completion.LeaseID); ok {
+					msg.Completion.TraceID = lease.TraceID
+				}
+			}
 			if err := s.manager.HandleTaskReport(ctx, msg.Completion); err != nil && s.logger != nil {
 				s.logger.Warn("task report failed",
 					slog.String("worker_id", boundWorkerID),
+					slog.String("trace_id", msg.Completion.TraceID),
 					slog.String("task_id", msg.Completion.TaskID),
-					slog.String("err", err.Error()))
+					slog.String("error", err.Error()))
 			}
 		}
 	}
@@ -448,6 +454,11 @@ func (s *ExecutionServer) StreamTaskLogs(stream grpc.ServerStream) error {
 		}
 		if err := s.validateLeaseOwnership(workerID, chunk.LeaseID, chunk.WorkflowID, chunk.TaskID); err != nil {
 			return err
+		}
+		if !scheduler.ValidTraceID(chunk.TraceID) {
+			if lease, ok := s.registry.LeaseByID(chunk.LeaseID); ok {
+				chunk.TraceID = lease.TraceID
+			}
 		}
 		if s.logs != nil {
 			s.logs.Append(&chunk)

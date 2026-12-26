@@ -53,6 +53,7 @@ type WorkflowMetadata struct {
 // WorkflowSubmission mirrors the canonical WorkflowSpec JSON payload.
 type WorkflowSubmission struct {
 	Metadata         WorkflowMetadata `json:"metadata"`
+	TraceID          string           `json:"trace_id,omitempty"`
 	WorkflowID       string           `json:"workflow_id"`
 	Name             string           `json:"name"`
 	Version          string           `json:"version"`
@@ -69,6 +70,7 @@ type TaskAssignment struct {
 	Entrypoint            string            `json:"entrypoint"`
 	ParamsJSON            string            `json:"params_json"`
 	PartitionKey          string            `json:"partition_key,omitempty"`
+	TraceID               string            `json:"trace_id,omitempty"`
 	LeaseExpirationUnixMs int64             `json:"lease_expiration_unix_ms"`
 }
 
@@ -77,6 +79,7 @@ type TaskCancellationOrder struct {
 	LeaseID    string `json:"lease_id"`
 	WorkflowID string `json:"workflow_id"`
 	TaskID     string `json:"task_id"`
+	TraceID    string `json:"trace_id,omitempty"`
 	Reason     string `json:"reason,omitempty"`
 }
 
@@ -87,6 +90,7 @@ type TaskReport struct {
 	WorkerID        string            `json:"worker_id,omitempty"`
 	LeaseID         string            `json:"lease_id"`
 	TaskID          string            `json:"task_id"`
+	TraceID         string            `json:"trace_id,omitempty"`
 	Status          string            `json:"status"`
 	ErrorMessage    string            `json:"error_message,omitempty"`
 	ExecutionTimeMs int64             `json:"execution_time_ms"`
@@ -108,6 +112,7 @@ type WorkflowSnapshot struct {
 	Name         string         `json:"name"`
 	Version      string         `json:"version"`
 	PartitionKey string         `json:"partition_key,omitempty"`
+	TraceID      string         `json:"trace_id,omitempty"`
 	Status       string         `json:"status"`
 	CreatedAt    time.Time      `json:"created_at"`
 	FinishedAt   *time.Time     `json:"finished_at,omitempty"`

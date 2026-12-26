@@ -15,6 +15,7 @@ type Lease struct {
 	WorkflowID   string
 	WorkerID     string
 	TaskID       string
+	TraceID      string
 	MemoryCostMB int64
 	NodeID       graph.NodeID
 	CPUCost      int32
@@ -323,6 +324,13 @@ func (r *Registry) ActiveLeaseCount(workflowID string) int {
 		}
 	}
 	return count
+}
+
+// ActiveLeaseCountTotal returns the number of active leases across all workflows.
+func (r *Registry) ActiveLeaseCountTotal() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.leases)
 }
 
 // WorkerCount returns the number of currently registered workers.

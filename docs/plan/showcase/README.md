@@ -70,6 +70,8 @@ Goal: demonstrate data engineering judgment, not only infrastructure skill.
 
 Goal: answer the question "what happens when a worker dies?" with evidence.
 
+Detailed execution plan: [p3-operational-reliability.md](p3-operational-reliability.md) (tracked in GitHub Issue #9).
+
 - [ ] Expose Prometheus metrics and publish a sample Grafana dashboard.
 - [ ] Use structured logs with a trace ID propagated from the engine to the worker.
 - [ ] Script failure scenarios: worker killed mid-task, lease expiry, coordinator restart from WAL or PostgreSQL.

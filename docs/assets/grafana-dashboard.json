@@ -1,0 +1,147 @@
+{
+  "title": "Flowforge Coordinator",
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Workers Connected",
+      "targets": [
+        {
+          "expr": "flowforge_workers_connected",
+          "legendFormat": "workers"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Workflow Submissions",
+      "targets": [
+        {
+          "expr": "rate(flowforge_workflows_submitted_total[5m])",
+          "legendFormat": "submits/s"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Tasks Dispatched",
+      "targets": [
+        {
+          "expr": "flowforge_tasks_dispatched_total",
+          "legendFormat": "dispatched"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Tasks Completed",
+      "targets": [
+        {
+          "expr": "flowforge_tasks_completed_total",
+          "legendFormat": "completed"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Tasks Failed",
+      "targets": [
+        {
+          "expr": "flowforge_tasks_failed_total",
+          "legendFormat": "failed"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Tasks Cached",
+      "targets": [
+        {
+          "expr": "flowforge_tasks_cached_total",
+          "legendFormat": "cached"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Active Leases",
+      "targets": [
+        {
+          "expr": "flowforge_active_leases",
+          "legendFormat": "active leases"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Active Workflows",
+      "targets": [
+        {
+          "expr": "flowforge_active_workflows",
+          "legendFormat": "active workflows"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Cache Hits",
+      "targets": [
+        {
+          "expr": "flowforge_cache_hits_total",
+          "legendFormat": "hits"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Cache Misses",
+      "targets": [
+        {
+          "expr": "flowforge_cache_misses_total",
+          "legendFormat": "misses"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Cache Hit Ratio",
+      "targets": [
+        {
+          "expr": "flowforge_cache_hits_total / (flowforge_cache_hits_total + flowforge_cache_misses_total)",
+          "legendFormat": "hit ratio"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Tasks Retried",
+      "targets": [
+        {
+          "expr": "flowforge_tasks_retried_total",
+          "legendFormat": "retried"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Leases Expired",
+      "targets": [
+        {
+          "expr": "flowforge_leases_expired_total",
+          "legendFormat": "expired leases"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Workflows Cancelled",
+      "targets": [
+        {
+          "expr": "flowforge_workflows_cancelled_total",
+          "legendFormat": "cancelled"
+        }
+      ]
+    }
+  ]
+}

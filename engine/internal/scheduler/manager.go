@@ -94,6 +94,12 @@ type Manager struct {
 	dispatchCh      chan struct{}
 	finishedIDs     []string
 	leaseSeq        atomic.Uint64
+	tasksDispatched atomic.Uint64
+	tasksCompleted  atomic.Uint64
+	tasksFailed     atomic.Uint64
+	tasksCached     atomic.Uint64
+	tasksRetried    atomic.Uint64
+	leasesExpired   atomic.Uint64
 	maxFinishedRuns int
 	retryMu         sync.Mutex
 	mu              sync.RWMutex
@@ -235,6 +241,10 @@ func (m *Manager) SubmitWorkflow(ctx context.Context, sub *WorkflowSubmission) (
 	if submission.WorkflowID == "" {
 		submission.WorkflowID = fmt.Sprintf("wf_%s_%d", submission.Name, time.Now().UnixNano())
 	}
+	if !ValidTraceID(submission.TraceID) {
+		submission.TraceID = TraceIDFromContext(ctx)
+	}
+	submission.TraceID = NormalizeTraceID(submission.TraceID)
 	if err := validateWorkflowSubmission(submission); err != nil {
 		return "", err
 	}
@@ -407,8 +417,9 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 					if _, err := run.state.MarkCompleted(nodeID, true); err != nil {
 						slog.Error("mark cached task completed",
 							"workflow_id", run.sub.WorkflowID,
+							"trace_id", run.sub.TraceID,
 							"task_id", taskRT.spec.TaskID,
-							"err", err)
+							"error", err)
 					} else {
 						if repo := m.repository(); repo != nil {
 							attempts, errMessage := taskRT.snapshot()
@@ -422,10 +433,12 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 							}); err != nil {
 								slog.Error("save cache-hit checkpoint",
 									"workflow_id", run.sub.WorkflowID,
+									"trace_id", run.sub.TraceID,
 									"task_id", taskRT.spec.TaskID,
-									"err", err)
+									"error", err)
 							}
 						}
+						m.tasksCached.Add(1)
 						m.checkWorkflowCompletion(ctx, run)
 					}
 					continue
@@ -436,8 +449,9 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 				if err := m.requeuePoppedNode(run, nodeID); err != nil {
 					slog.Error("requeue popped node at workflow concurrency limit",
 						"workflow_id", run.sub.WorkflowID,
+						"trace_id", run.sub.TraceID,
 						"node_id", nodeID,
-						"err", err)
+						"error", err)
 				}
 				break
 			}
@@ -447,6 +461,7 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 				LeaseID:    leaseID,
 				WorkflowID: run.sub.WorkflowID,
 				TaskID:     taskRT.spec.TaskID,
+				TraceID:    run.sub.TraceID,
 				NodeID:     nodeID,
 			}
 			if taskRT.spec.TimeoutSeconds > 0 {
@@ -460,8 +475,9 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 				if err := m.requeuePoppedNode(run, nodeID); err != nil {
 					slog.Error("requeue popped node",
 						"workflow_id", run.sub.WorkflowID,
+						"trace_id", run.sub.TraceID,
 						"node_id", nodeID,
-						"err", err)
+						"error", err)
 				}
 				break
 			}
@@ -473,6 +489,7 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 				Entrypoint:            taskRT.spec.Entrypoint,
 				ParamsJSON:            string(taskRT.spec.Params),
 				PartitionKey:          run.sub.Metadata.PartitionKey,
+				TraceID:               run.sub.TraceID,
 				InputArtifacts:        inputArts,
 				LeaseExpirationUnixMs: lease.ExpiresAt.UnixMilli(),
 			}
@@ -481,14 +498,16 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 				if _, released := m.registry.ReleaseLease(leaseID); !released {
 					slog.Error("release lease after assignment push failure",
 						"workflow_id", run.sub.WorkflowID,
+						"trace_id", run.sub.TraceID,
 						"task_id", taskRT.spec.TaskID,
 						"lease_id", leaseID)
 				}
 				if requeueErr := m.requeuePoppedNode(run, nodeID); requeueErr != nil {
 					slog.Error("requeue popped node after push failure",
 						"workflow_id", run.sub.WorkflowID,
+						"trace_id", run.sub.TraceID,
 						"node_id", nodeID,
-						"err", requeueErr)
+						"error", requeueErr)
 				}
 				// Do not retry the just-requeued node in this pass; doing so would
 				// spin if the worker stream remains unavailable.
@@ -496,6 +515,7 @@ func (m *Manager) DispatchReady(ctx context.Context) int {
 			}
 			taskRT.incrementAttempts()
 			dispatched++
+			m.tasksDispatched.Add(1)
 		}
 	}
 	return dispatched
@@ -538,6 +558,7 @@ func (m *Manager) handleExpiredLease(ctx context.Context, lease *Lease) error {
 	if lease == nil {
 		return fmt.Errorf("handle expired lease: %w", ErrLeaseMismatch)
 	}
+	m.leasesExpired.Add(1)
 	cp := *lease
 	errorMessage := "worker lease expired"
 	if cp.TimedOut {
@@ -602,6 +623,10 @@ func (m *Manager) handleTaskReport(
 		return fmt.Errorf("handle task report %q for lease %q: %w", taskID, lease.LeaseID, ErrLeaseMismatch)
 	}
 
+	if !ValidTraceID(report.TraceID) {
+		report.TraceID = targetRun.sub.TraceID
+	}
+
 	nodeID := lease.NodeID
 	taskRT := &targetRun.tasks[nodeID]
 	if !leaseAlreadyReleased {
@@ -644,6 +669,7 @@ func (m *Manager) handleTaskReport(
 			}
 			return fmt.Errorf("mark completed: %w", err)
 		}
+		m.tasksCompleted.Add(1)
 	case "PREEMPTED":
 		if err := targetRun.state.Requeue(nodeID); err != nil {
 			if errors.Is(err, graph.ErrInvalidTransition) {
@@ -677,6 +703,7 @@ func (m *Manager) handleTaskReport(
 					return fmt.Errorf("save retry checkpoint: %w", err)
 				}
 			}
+			m.tasksRetried.Add(1)
 			m.scheduleRetry(targetRun, nodeID, retryBackoff(taskRT.spec.RetryPolicy, attempts))
 			return nil
 		}
@@ -686,6 +713,7 @@ func (m *Manager) handleTaskReport(
 			}
 			return fmt.Errorf("mark failed: %w", err)
 		}
+		m.tasksFailed.Add(1)
 	}
 
 	if repo := m.repository(); repo != nil {
@@ -795,14 +823,16 @@ func (m *Manager) CancelWorkflow(ctx context.Context, workflowID string) error {
 				LeaseID:    lease.LeaseID,
 				WorkflowID: lease.WorkflowID,
 				TaskID:     lease.TaskID,
+				TraceID:    run.sub.TraceID,
 				Reason:     "workflow cancelled",
 			}
 			if err := worker.PushCancellation(order); err != nil {
 				slog.Error("send task cancellation",
 					"workflow_id", workflowID,
+					"trace_id", run.sub.TraceID,
 					"task_id", lease.TaskID,
 					"lease_id", lease.LeaseID,
-					"err", err)
+					"error", err)
 			}
 		}
 		m.registry.ReleaseLease(lease.LeaseID)
@@ -812,7 +842,8 @@ func (m *Manager) CancelWorkflow(ctx context.Context, workflowID string) error {
 		if err := repo.UpdateWorkflowStatus(ctx, workflowID, "CANCELLED", &now); err != nil {
 			slog.Error("persist cancelled workflow status",
 				"workflow_id", workflowID,
-				"err", err)
+				"trace_id", run.sub.TraceID,
+				"error", err)
 		}
 	}
 	if m.audit != nil {
@@ -840,7 +871,7 @@ func (m *Manager) GetWorkflow(workflowID string) (*WorkflowSnapshot, bool) {
 		tr := &run.tasks[i]
 		st, err := run.state.NodeStatus(graph.NodeID(i))
 		if err != nil {
-			slog.Error("read node status", "workflow_id", run.sub.WorkflowID, "node_id", i, "err", err)
+			slog.Error("read node status", "workflow_id", run.sub.WorkflowID, "node_id", i, "error", err)
 			st = graph.StatePending
 		}
 		attempts, errMessage := tr.snapshot()
@@ -859,6 +890,7 @@ func (m *Manager) GetWorkflow(workflowID string) (*WorkflowSnapshot, bool) {
 		Name:         run.sub.Name,
 		Version:      run.sub.Version,
 		PartitionKey: run.sub.Metadata.PartitionKey,
+		TraceID:      run.sub.TraceID,
 		Status:       run.status,
 		CreatedAt:    run.createdAt,
 		FinishedAt:   run.finishedAt,
@@ -910,7 +942,7 @@ func (m *Manager) checkWorkflowCompletion(ctx context.Context, run *workflowRun)
 			slog.Error("update workflow status",
 				"workflow_id", run.sub.WorkflowID,
 				"status", completedStatus,
-				"err", err)
+				"error", err)
 		}
 	}
 
@@ -997,8 +1029,9 @@ func (m *Manager) retryDue(run *workflowRun, nodeID graph.NodeID, key string) {
 		if !errors.Is(err, graph.ErrInvalidTransition) {
 			slog.Error("requeue task after retry backoff",
 				"workflow_id", run.sub.WorkflowID,
+				"trace_id", run.sub.TraceID,
 				"node_id", nodeID,
-				"err", err)
+				"error", err)
 		}
 		return
 	}
@@ -1022,9 +1055,11 @@ func (m *Manager) handleExpiredLeases(ctx context.Context, now time.Time) {
 	for _, lease := range expired {
 		if err := m.handleExpiredLease(ctx, lease); err != nil {
 			slog.Error("handle expired lease",
+				"workflow_id", lease.WorkflowID,
+				"trace_id", m.traceIDForWorkflow(lease.WorkflowID),
 				"task_id", lease.TaskID,
 				"lease_id", lease.LeaseID,
-				"err", err)
+				"error", err)
 		}
 	}
 }
@@ -1067,16 +1102,14 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 	recovered := 0
 	for i := range workflows {
 		rec := &workflows[i]
-		if rec.Status != "" && rec.Status != "RUNNING" {
-			continue
-		}
 		var sub WorkflowSubmission
 		if err := json.Unmarshal([]byte(rec.RawSpecJSON), &sub); err != nil {
 			slog.Error("unmarshal workflow during recovery",
 				"workflow_id", rec.WorkflowID,
-				"err", err)
+				"error", err)
 			continue
 		}
+		sub.TraceID = NormalizeTraceID(sub.TraceID)
 		specs := make([]graph.NodeSpec, len(sub.Tasks))
 		for i := range sub.Tasks {
 			t := &sub.Tasks[i]
@@ -1091,14 +1124,14 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 		if err != nil {
 			slog.Error("build workflow DAG during recovery",
 				"workflow_id", rec.WorkflowID,
-				"err", err)
+				"error", err)
 			continue
 		}
 		state, err := graph.NewExecutionState(dag)
 		if err != nil {
 			slog.Error("build execution state during recovery",
 				"workflow_id", rec.WorkflowID,
-				"err", err)
+				"error", err)
 			continue
 		}
 
@@ -1127,7 +1160,7 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 		if err != nil {
 			slog.Error("topological sort during recovery",
 				"workflow_id", rec.WorkflowID,
-				"err", err)
+				"error", err)
 			continue
 		}
 		for _, nid := range topo {
@@ -1147,14 +1180,14 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 					slog.Error("mark checkpoint completed during recovery",
 						"workflow_id", rec.WorkflowID,
 						"task_id", taskKey,
-						"err", err)
+						"error", err)
 				}
 			case "FAILED":
 				if _, err := state.MarkFailed(nid); err != nil {
 					slog.Error("mark checkpoint failed during recovery",
 						"workflow_id", rec.WorkflowID,
 						"task_id", taskKey,
-						"err", err)
+						"error", err)
 				}
 			}
 		}
@@ -1162,7 +1195,7 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 		if run.status == "" {
 			run.status = "RUNNING"
 		}
-		if state.IsDone() {
+		if state.IsDone() && (rec.Status == "" || rec.Status == "RUNNING") {
 			if state.HasFailures() {
 				run.status = "FAILED"
 			} else {
@@ -1173,18 +1206,20 @@ func (m *Manager) Recover(ctx context.Context) (int, error) {
 				run.finishedAt = &now
 			}
 		}
-		if run.status != "RUNNING" {
-			continue
-		}
-
 		m.mu.Lock()
 		if _, exists := m.runs[sub.WorkflowID]; !exists {
 			m.runs[sub.WorkflowID] = run
-			if m.activeIDs == nil {
-				m.activeIDs = make(map[string]struct{})
+			if run.status == "RUNNING" {
+				if m.activeIDs == nil {
+					m.activeIDs = make(map[string]struct{})
+				}
+				m.activeIDs[sub.WorkflowID] = struct{}{}
+				recovered++
+			} else {
+				// Terminal runs stay queryable after restart but are never
+				// re-activated or dispatched again.
+				m.markFinishedLocked(sub.WorkflowID)
 			}
-			m.activeIDs[sub.WorkflowID] = struct{}{}
-			recovered++
 		}
 		m.mu.Unlock()
 	}
