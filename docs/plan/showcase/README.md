@@ -85,10 +85,10 @@ Detailed execution plan: [p3-operational-reliability.md](p3-operational-reliabil
 
 Goal: every performance claim can be re-measured by a reviewer.
 
-- [ ] Publish the benchmark script, environment, iterations, and p50/p99 results.
-- [ ] Compare Flowforge and Airflow on the same 50-task workload, machine, and configuration.
-- [ ] Record cold run, warm cache run, and control-plane memory usage.
-- [ ] Keep the methodology in `benchmarks/airflow_comparison/README.md`.
+- [x] Publish the benchmark script, environment, iterations, and p50/p99 results.
+- [ ] Compare Flowforge and Airflow on the same 50-task workload, machine, and configuration *(deferred; `airflow_dag.py` prepared, live Airflow container run to be added later)*.
+- [x] Record cold run, warm cache run, and control-plane memory usage.
+- [x] Keep the methodology in `benchmarks/airflow_comparison/README.md`.
 
 ---
 
