@@ -144,13 +144,47 @@ docker compose logs -f
 
 ## Performance Benchmarks
 
-| Milestone Benchmark | Target Metric | Target Threshold | Measured (v0.1.0) |
+| Milestone Benchmark | Target Metric | Target Threshold | Measured |
 |---|---|---|---|
 | **Graph Topological Sort & Critical Path** | 100,000 Nodes | < 250 ms | **4.39 ms/op** (`9 allocs/op`) |
 | **Ready Heap Push/Pop** | 100,000 Operations | Zero Heap Alloc | **15.60 ms/op** (`0 B/op`, `0 allocs/op`) |
 | **Reactive Dispatch Loop** | 50-Task DAG | < 5 ms | **0.112 ms/op** |
 | **Execution State Dispatch** | 10,000 Nodes | < 10 ms | **2.04 ms/op** |
+| **50-Task Distributed Cold Run (20 iter)** | End-to-End gRPC | — | **74.11 ms p50** / 90.46 ms p95 |
+| **50-Task Distributed Warm Cache (20 iter)** | 100% Merkle Hit | — | **57.35 ms p50** / 63.85 ms p95 |
+| **Control-Plane Memory (`flowforge-engine`)** | Resident Set Size | < 50 MB | **22.08 MiB** |
 | **Coordinator Static Binary** | `CGO_ENABLED=0` | < 25 MB | **12 MB** |
+
+Reproduce the 50-task distributed benchmark and inspect host environment details in [benchmarks/airflow_comparison/results/summary.md](benchmarks/airflow_comparison/results/summary.md) via `./benchmarks/airflow_comparison/run_benchmarks.sh`.
+
+---
+
+## Case Study: Design Trade-Offs
+
+Flowforge is built around a single question: *what does a workflow orchestrator look like if scheduling state stays in memory and workers push completions over persistent streams?*
+
+| Decision | Chosen Approach | Trade-Off & Rationale |
+|---|---|---|
+| **Control Plane State** | In-memory Go DAG + File WAL / PostgreSQL | Sub-millisecond dispatch (`0.112 ms/op`) without DB polling; assumes a single active coordinator rather than multi-leader HA. |
+| **gRPC Serialization** | JSON-over-gRPC (`JSONCodec{}`) | Zero `protoc` build friction during rapid iteration while keeping `.proto` contracts validated in CI; Protobuf codegen is deferred post-v0.1.0. |
+| **Task Caching** | Python AST + params + upstream hashes | Deterministic content-addressed skips without manual cache keys; requires deterministic pure-function task inputs. |
+| **Worker Isolation** | Per-task subprocess sandbox + 15s leases | Prevents worker memory leaks and isolates crashes; adds subprocess startup overhead on cold tasks. |
+| **Observability** | Label-free Prometheus `/metrics` + `X-Trace-Id` | Constant-cardinality metrics and end-to-end log correlation without time-series explosion. |
+
+---
+
+## Lessons Learned
+
+1. **Terminal recovery semantics matter as much as active recovery:** Early WAL/PostgreSQL recovery reloaded only active workflows, causing completed workflows to vanish or risk re-dispatch after a coordinator restart. Persisting and reloading terminal snapshots keeps `COMPLETED` state queryable without re-running tasks.
+2. **Client polling dominates micro-benchmarks unless separated from scheduler latency:** While the in-memory Go scheduler dispatches a 50-task DAG in `0.112 ms/op`, end-to-end HTTP submit-and-poll loops still reflect client round-trip and WAL persistence overhead (`57.35 ms p50` warm vs `74.11 ms p50` cold).
+3. **Fail-closed defaults prevent silent misconfiguration:** Requiring explicit `FLOWFORGE_AUTH_TOKEN` (or explicit local opt-in) caught unauthenticated gRPC/HTTP paths early in E2E and benchmark harnesses.
+
+## Technical Articles
+
+* [The Go In-Memory DAG Scheduler and Zero-Allocation Ready Heap](docs/blog/01-go-dag-scheduler.md)
+* [Content-Addressed Merkle Caching for Data Pipelines](docs/blog/02-merkle-caching.md)
+* [gRPC Leases, Heartbeats, and Worker Preemption](docs/blog/03-grpc-leases-preemption.md)
+* [3-5 Minute Demo Video Script & Portfolio Summary](docs/plan/showcase/demo-script.md)
 
 ---
 
