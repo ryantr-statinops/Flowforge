@@ -96,10 +96,10 @@ Goal: every performance claim can be re-measured by a reviewer.
 
 Goal: make the work legible outside the repository.
 
-- [ ] Rewrite `README.md` as a case study: problem, design, trade-offs, measurements, lessons learned.
-- [ ] Write two or three blog posts: the Go DAG scheduler, Merkle caching for data pipelines, gRPC leases and preemption.
-- [ ] Record a 3-5 minute demo video.
-- [ ] Pin the repository on the GitHub profile and add two or three defensible numbers to the CV and LinkedIn.
+- [x] Rewrite `README.md` as a case study: problem, design, trade-offs, measurements, lessons learned.
+- [x] Write two or three blog posts: the Go DAG scheduler, Merkle caching for data pipelines, gRPC leases and preemption.
+- [ ] Record a 3-5 minute demo video *(script prepared in `docs/plan/showcase/demo-script.md`; manual screen recording pending)*.
+- [ ] Pin the repository on the GitHub profile and add two or three defensible numbers to the CV and LinkedIn *(summary metrics prepared in `docs/plan/showcase/demo-script.md`; manual profile update pending)*.
 
 ---
 
