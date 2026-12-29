@@ -173,6 +173,21 @@ Flowforge is built around a single question: *what does a workflow orchestrator 
 
 ---
 
+## Lessons Learned
+
+1. **Terminal recovery semantics matter as much as active recovery:** Early WAL/PostgreSQL recovery reloaded only active workflows, causing completed workflows to vanish or risk re-dispatch after a coordinator restart. Persisting and reloading terminal snapshots keeps `COMPLETED` state queryable without re-running tasks.
+2. **Client polling dominates micro-benchmarks unless separated from scheduler latency:** While the in-memory Go scheduler dispatches a 50-task DAG in `0.112 ms/op`, end-to-end HTTP submit-and-poll loops still reflect client round-trip and WAL persistence overhead (`57.35 ms p50` warm vs `74.11 ms p50` cold).
+3. **Fail-closed defaults prevent silent misconfiguration:** Requiring explicit `FLOWFORGE_AUTH_TOKEN` (or explicit local opt-in) caught unauthenticated gRPC/HTTP paths early in E2E and benchmark harnesses.
+
+## Technical Articles
+
+* [The Go In-Memory DAG Scheduler and Zero-Allocation Ready Heap](docs/blog/01-go-dag-scheduler.md)
+* [Content-Addressed Merkle Caching for Data Pipelines](docs/blog/02-merkle-caching.md)
+* [gRPC Leases, Heartbeats, and Worker Preemption](docs/blog/03-grpc-leases-preemption.md)
+* [3-5 Minute Demo Video Script & Portfolio Summary](docs/plan/showcase/demo-script.md)
+
+---
+
 ## Documentation Index
 
 Comprehensive technical specifications, engineering roadmaps, and developer guides are maintained in the [Documentation Hub](docs/README.md):
