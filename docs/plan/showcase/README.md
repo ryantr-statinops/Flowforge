@@ -70,12 +70,14 @@ Goal: demonstrate data engineering judgment, not only infrastructure skill.
 
 Goal: answer the question "what happens when a worker dies?" with evidence.
 
-- [ ] Expose Prometheus metrics and publish a sample Grafana dashboard.
-- [ ] Use structured logs with a trace ID propagated from the engine to the worker.
-- [ ] Script failure scenarios: worker killed mid-task, lease expiry, coordinator restart from WAL or PostgreSQL.
-- [ ] Raise Go coverage to the 85% gate: `api` 41.4%, `storage` 1.5%, `scheduler` 69.8%, `cache` 80.7%.
-- [ ] Raise Python coverage: total 80%, lowest `io/columnar.py` 41%, `io/database.py` 55%, `worker/sandbox.py` 63%.
-- [ ] Run `golangci-lint` in CI and locally before merging.
+Detailed execution plan: [p3-operational-reliability.md](p3-operational-reliability.md) (tracked in GitHub Issue #9).
+
+- [x] Expose Prometheus metrics and publish a sample Grafana dashboard.
+- [x] Use structured logs with a trace ID propagated from the engine to the worker.
+- [x] Script failure scenarios: worker killed mid-task, lease expiry, coordinator restart from WAL or PostgreSQL.
+- [x] Raise Go coverage to the 85% gate: `api` 41.4%, `storage` 1.5%, `scheduler` 69.8%, `cache` 80.7%.
+- [x] Raise Python coverage: total 80%, lowest `io/columnar.py` 41%, `io/database.py` 55%, `worker/sandbox.py` 63%.
+- [x] Run `golangci-lint` in CI and locally before merging.
 
 ---
 

@@ -9,6 +9,7 @@ type TaskLogChunk struct {
 	WorkflowID      string `json:"workflow_id"`
 	TaskID          string `json:"task_id"`
 	LeaseID         string `json:"lease_id"`
+	TraceID         string `json:"trace_id,omitempty"`
 	Stream          string `json:"stream"`
 	Line            string `json:"line"`
 	TimestampUnixMs int64  `json:"timestamp_unix_ms"`

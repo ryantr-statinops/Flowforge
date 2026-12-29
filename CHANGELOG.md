@@ -2,6 +2,19 @@
 
 All notable changes to Flowforge OSS are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Operational reliability (P3)**:
+  - Full Prometheus exposition at `/metrics`: task lifecycle counters (dispatched, completed, failed, retried, cached), expired-lease counter, Merkle cache hit/miss counters, and active lease/workflow gauges. Metrics carry no labels, so series count stays constant.
+  - Optional monitoring overlay (`docker-compose.monitoring.yml`): Prometheus scraping the engine every 15s and a provisioned Grafana dashboard (`docs/assets/grafana-dashboard.json`) covering throughput, task outcomes, workers/leases, cache, retries, and expiries. Verified by `scripts/smoke_monitoring.sh`.
+  - End-to-end trace IDs: a valid caller-provided `X-Trace-Id` (HTTP) / `x-trace-id` (gRPC metadata) is propagated, otherwise the engine generates a UUIDv4. The ID flows through workflow submission, task assignments, worker completions, and streamed log chunks, and is returned in HTTP responses.
+- **Chaos & recovery drills**: scripted failure scenarios covering worker process kill mid-task, lease expiry retry, late reports after terminal expiry, coordinator restart from WAL (pending and running tasks) and PostgreSQL, terminal-workflow recovery semantics, and cancellation of running tasks.
+- **Coverage gates**: Go per-package gates (`api`, `storage`, `scheduler`, `cache` >= 85% statements, via `scripts/check_go_coverage.sh`) and Python hybrid gates (total >= 85% plus per-module floors, via `scripts/check_python_coverage.py`), both enforced in CI and through `make coverage`.
+
+### Fixed
+- Recovery now reloads terminal workflows as queryable, non-active snapshots instead of dropping them, so a completed workflow still reports `COMPLETED` after a coordinator restart and is never redispatched.
+
 ## [0.1.0] - 2026-12-04
 
 ### Added

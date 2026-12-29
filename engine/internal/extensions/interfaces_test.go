@@ -1,6 +1,13 @@
 package extensions
 
-import "testing"
+import (
+	"bytes"
+	"context"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+)
 
 func TestTokenAuthProviderFailsClosedWithoutToken(t *testing.T) {
 	provider := TokenAuthProvider{}
@@ -31,4 +38,28 @@ func TestTokenAuthProviderValidatesExpectedToken(t *testing.T) {
 	if _, ok := provider.Authenticate(""); ok {
 		t.Fatal("expected empty token to be rejected")
 	}
+}
+
+func TestJSONAuditLoggerEmitsStructuredEvent(t *testing.T) {
+	var buf bytes.Buffer
+	logger := JSONAuditLogger{Logger: slog.New(slog.NewJSONHandler(&buf, nil))}
+	logger.LogEvent(context.Background(), &AuditEvent{
+		Timestamp:  time.Unix(1700000000, 0),
+		EventType:  "WORKFLOW_SUBMITTED",
+		WorkflowID: "wf_audit",
+		TaskID:     "t1",
+		Principal:  "token-user",
+		Detail:     "demo",
+	})
+	out := buf.String()
+	for _, want := range []string{`"msg":"audit_event"`, `"event_type":"WORKFLOW_SUBMITTED"`, `"workflow_id":"wf_audit"`, `"principal":"token-user"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("audit output missing %s: %s", want, out)
+		}
+	}
+}
+
+func TestJSONAuditLoggerNilLoggerIsNoOp(t *testing.T) {
+	logger := JSONAuditLogger{}
+	logger.LogEvent(context.Background(), &AuditEvent{EventType: "IGNORED"}) // must not panic
 }

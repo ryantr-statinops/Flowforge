@@ -25,3 +25,11 @@ This directory contains all visual architecture assets, state machines, sequence
 | [`sequence-callflow.svg`](sequence-callflow.svg) | [`sequence-callflow.drawio`](sequence-callflow.drawio) | [`docs/development/architecture.md`](../development/architecture.md) | End-to-end 17-step trace: DAG submission, scheduling, worker lease, and O(1) resolution |
 | [`container-network.svg`](container-network.svg) | [`container-network.drawio`](container-network.drawio) | [`docs/development/architecture.md`](../development/architecture.md) | Docker Compose bridge network topology connecting Engine, Postgres, and Worker |
 | [`scheduling-latency-comparison.svg`](scheduling-latency-comparison.svg) | [`scheduling-latency-comparison.drawio`](scheduling-latency-comparison.drawio) | [`docs/specs/01-project-overview.md`](../specs/01-project-overview.md) | Latency benchmark comparison: Traditional poll-driven (~2.5s-8s) vs Flowforge reactive (<10ms) |
+
+---
+
+## Dashboards
+
+| Dashboard JSON | Provisioned By | Description |
+|---|---|---|
+| [`grafana-dashboard.json`](grafana-dashboard.json) | `docker-compose.monitoring.yml` + `monitoring/grafana/provisioning/` | Flowforge Coordinator metrics dashboard (workers, throughput, task outcomes, leases, cache, retries) |

@@ -17,6 +17,13 @@ type Metrics struct {
 	WorkflowsSubmitted atomic.Uint64
 	WorkflowsCancelled atomic.Uint64
 	TasksDispatched    atomic.Uint64
+	TasksCompleted     atomic.Uint64
+	TasksFailed        atomic.Uint64
+	TasksRetried       atomic.Uint64
+	TasksCached        atomic.Uint64
+	LeasesExpired      atomic.Uint64
+	CacheHits          atomic.Uint64
+	CacheMisses        atomic.Uint64
 }
 
 const maxRequestBodyBytes = 1 << 20
@@ -105,6 +112,11 @@ func (s *HTTPServer) handleHealth(w http.ResponseWriter, _ *http.Request) {
 
 func (s *HTTPServer) handleMetrics(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	snap := s.manager.MetricsSnapshot()
+	var cacheHits, cacheMisses uint64
+	if s.cache != nil {
+		cacheHits, cacheMisses = s.cache.Stats()
+	}
 	if _, err := fmt.Fprintf(
 		w,
 		"# HELP flowforge_workflows_submitted_total Total workflows submitted\n"+
@@ -115,10 +127,50 @@ func (s *HTTPServer) handleMetrics(w http.ResponseWriter, _ *http.Request) {
 			"flowforge_workflows_cancelled_total %d\n"+
 			"# HELP flowforge_workers_connected Current connected workers\n"+
 			"# TYPE flowforge_workers_connected gauge\n"+
-			"flowforge_workers_connected %d\n",
+			"flowforge_workers_connected %d\n"+
+			"# HELP flowforge_tasks_dispatched_total Total tasks dispatched to workers\n"+
+			"# TYPE flowforge_tasks_dispatched_total counter\n"+
+			"flowforge_tasks_dispatched_total %d\n"+
+			"# HELP flowforge_tasks_completed_total Total tasks completed successfully\n"+
+			"# TYPE flowforge_tasks_completed_total counter\n"+
+			"flowforge_tasks_completed_total %d\n"+
+			"# HELP flowforge_tasks_failed_total Total tasks failed terminally\n"+
+			"# TYPE flowforge_tasks_failed_total counter\n"+
+			"flowforge_tasks_failed_total %d\n"+
+			"# HELP flowforge_tasks_retried_total Total task retries scheduled\n"+
+			"# TYPE flowforge_tasks_retried_total counter\n"+
+			"flowforge_tasks_retried_total %d\n"+
+			"# HELP flowforge_tasks_cached_total Total tasks served from the Merkle cache\n"+
+			"# TYPE flowforge_tasks_cached_total counter\n"+
+			"flowforge_tasks_cached_total %d\n"+
+			"# HELP flowforge_leases_expired_total Total expired or timed-out leases\n"+
+			"# TYPE flowforge_leases_expired_total counter\n"+
+			"flowforge_leases_expired_total %d\n"+
+			"# HELP flowforge_cache_hits_total Total Merkle cache hits\n"+
+			"# TYPE flowforge_cache_hits_total counter\n"+
+			"flowforge_cache_hits_total %d\n"+
+			"# HELP flowforge_cache_misses_total Total Merkle cache misses\n"+
+			"# TYPE flowforge_cache_misses_total counter\n"+
+			"flowforge_cache_misses_total %d\n"+
+			"# HELP flowforge_active_leases Current active task leases\n"+
+			"# TYPE flowforge_active_leases gauge\n"+
+			"flowforge_active_leases %d\n"+
+			"# HELP flowforge_active_workflows Current active workflow runs\n"+
+			"# TYPE flowforge_active_workflows gauge\n"+
+			"flowforge_active_workflows %d\n",
 		s.metrics.WorkflowsSubmitted.Load(),
 		s.metrics.WorkflowsCancelled.Load(),
 		s.registry.WorkerCount(),
+		snap.TasksDispatched,
+		snap.TasksCompleted,
+		snap.TasksFailed,
+		snap.TasksRetried,
+		snap.TasksCached,
+		snap.LeasesExpired,
+		cacheHits,
+		cacheMisses,
+		snap.ActiveLeases,
+		snap.ActiveWorkflows,
 	); err != nil {
 		return
 	}
@@ -143,7 +195,11 @@ func (s *HTTPServer) handleSubmitWorkflow(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	wfID, err := s.manager.SubmitWorkflow(r.Context(), &sub)
+	if header := r.Header.Get(scheduler.TraceIDHeader); scheduler.ValidTraceID(header) {
+		sub.TraceID = header
+	}
+	sub.TraceID = scheduler.NormalizeTraceID(sub.TraceID)
+	wfID, err := s.manager.SubmitWorkflow(scheduler.WithTraceID(r.Context(), sub.TraceID), &sub)
 	if err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, scheduler.ErrDuplicateWorkflow) {
@@ -154,8 +210,10 @@ func (s *HTTPServer) handleSubmitWorkflow(w http.ResponseWriter, r *http.Request
 	}
 
 	s.metrics.WorkflowsSubmitted.Add(1)
+	w.Header().Set(scheduler.TraceIDHeader, sub.TraceID)
 	writeJSON(w, http.StatusAccepted, map[string]string{
 		"workflow_id": wfID,
+		"trace_id":    sub.TraceID,
 		"status":      "RUNNING",
 	})
 }

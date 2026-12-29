@@ -1,4 +1,4 @@
-.PHONY: help setup proto lint test test-race test-bench test-e2e demo build docker-build docker-up docker-down clean
+.PHONY: help setup proto lint test test-race test-bench test-e2e coverage demo build docker-build docker-up docker-down clean
 
 SHELL := /bin/bash
 GO_FILES := $(shell find engine -name '*.go' 2>/dev/null)
@@ -46,6 +46,13 @@ test-race: ## Run Go tests with race detection
 test-bench: ## Run Go benchmarks
 	@echo "==> Running Go micro-benchmarks..."
 	@if [ -d "engine" ]; then cd engine && go test -benchmem -bench=. ./...; fi
+
+coverage: ## Enforce coverage gates (Go packages >= 85%; Python total >= 85% plus module floors)
+	@echo "==> Checking Go coverage gates..."
+	@bash scripts/check_go_coverage.sh
+	@echo "==> Checking Python coverage gates..."
+	@cd sdk/python && uv run --extra quant pytest tests -q --cov-report=json:coverage.json
+	@python3 scripts/check_python_coverage.py sdk/python/coverage.json
 
 test-e2e: build ## Build engine binary and run distributed Python-Go E2E tests
 	@echo "==> Running distributed E2E integration tests..."

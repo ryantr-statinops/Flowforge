@@ -74,6 +74,7 @@ message TaskLeaseAssignment {
   int64 lease_expiration_unix_ms = 6;
   map<string, string> input_artifacts = 7;
   string partition_key = 8;
+  string trace_id = 9;
 }
 
 message TaskLeaseAck {
@@ -94,6 +95,7 @@ message TaskCancellationOrder {
   string lease_id = 1;
   string task_id = 2;
   string reason = 3;
+  string trace_id = 4;
 }
 
 message TaskCompletionReport {
@@ -103,6 +105,7 @@ message TaskCompletionReport {
   string error_message = 4;
   int64 execution_time_ms = 5;
   map<string, string> output_artifacts = 6;
+  string trace_id = 7;
 }
 
 message TaskLogChunk {
@@ -112,6 +115,7 @@ message TaskLogChunk {
   int64 timestamp_unix_ms = 4;
   string stream = 5; // "stdout" or "stderr"
   bytes data = 6;
+  string trace_id = 7;
 }
 
 message LogAck {

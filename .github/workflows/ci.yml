@@ -10,6 +10,22 @@ jobs:
   engine-check:
     name: Go Engine (Lint & Test)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: flowforge
+          POSTGRES_PASSWORD: flowforge_password
+          POSTGRES_DB: flowforge
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U flowforge -d flowforge"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      FLOWFORGE_TEST_POSTGRES_DSN: "postgres://flowforge:flowforge_password@localhost:5432/flowforge?sslmode=disable"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -37,6 +53,9 @@ jobs:
             echo "No Go source files yet, skipping test."
           fi
 
+      - name: Enforce Go Coverage Gates
+        run: bash scripts/check_go_coverage.sh
+
   sdk-check:
     name: Python SDK (Lint & Test)
     runs-on: ubuntu-latest
@@ -57,7 +76,9 @@ jobs:
 
       - name: Install SDK and Dev Dependencies
         working-directory: sdk/python
-        run: uv sync --extra dev
+        # quant extra is required so the columnar/database coverage floors
+        # are measured against the real implementations in CI.
+        run: uv sync --extra dev --extra quant
 
       - name: Run Ruff Linter and Formatter Check
         working-directory: sdk/python
@@ -71,7 +92,10 @@ jobs:
 
       - name: Run Pytest
         working-directory: sdk/python
-        run: uv run pytest tests
+        run: uv run pytest tests --cov-report=json:coverage.json
+
+      - name: Enforce Python Coverage Gates
+        run: python3 scripts/check_python_coverage.py sdk/python/coverage.json
 
       - name: Run Showcase Demo Smoke Test
         run: make demo
@@ -79,6 +103,22 @@ jobs:
   distributed-e2e:
     name: Distributed E2E & Proto Check
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: flowforge
+          POSTGRES_PASSWORD: flowforge_password
+          POSTGRES_DB: flowforge
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U flowforge -d flowforge"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      FLOWFORGE_TEST_POSTGRES_DSN: "postgres://flowforge:flowforge_password@localhost:5432/flowforge?sslmode=disable"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

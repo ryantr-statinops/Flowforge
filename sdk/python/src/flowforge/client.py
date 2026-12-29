@@ -36,10 +36,16 @@ class FlowforgeClient:
     def __exit__(self, *args: object) -> None:
         self.close()
 
-    def submit_workflow(self, spec: WorkflowSpec) -> dict[str, Any]:
-        """Submit a compiled WorkflowSpec to POST /v1/workflows."""
+    def submit_workflow(self, spec: WorkflowSpec, *, trace_id: str | None = None) -> dict[str, Any]:
+        """Submit a compiled WorkflowSpec to POST /v1/workflows.
+
+        When ``trace_id`` is given it is sent as the ``X-Trace-Id`` header so
+        the coordinator can propagate it to workers and logs. When omitted,
+        the coordinator generates one and returns it in the response.
+        """
         payload = orjson.dumps(spec.model_dump())
-        return self._request("POST", "/v1/workflows", content=payload)
+        headers = {"X-Trace-Id": trace_id} if trace_id else None
+        return self._request("POST", "/v1/workflows", content=payload, headers=headers)
 
     def get_workflow(self, workflow_id: str) -> dict[str, Any]:
         """Fetch workflow status from GET /v1/workflows/{id}."""
@@ -65,9 +71,16 @@ class FlowforgeClient:
         """Clear Merkle cache entries via POST /v1/cache/clear."""
         return self._request("POST", "/v1/cache/clear")
 
-    def _request(self, method: str, path: str, *, content: bytes | None = None) -> dict[str, Any]:
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        content: bytes | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
         try:
-            resp = self._client.request(method, path, content=content)
+            resp = self._client.request(method, path, content=content, headers=headers)
             resp.raise_for_status()
             data: dict[str, Any] = orjson.loads(resp.content)
             return data
