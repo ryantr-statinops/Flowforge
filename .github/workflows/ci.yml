@@ -54,7 +54,7 @@ jobs:
           fi
 
       - name: Enforce Go Coverage Gates
-        run: bash scripts/check_go_coverage.sh
+        run: bash tests/scripts/check_go_coverage.sh
 
   sdk-check:
     name: Python SDK (Lint & Test)
@@ -83,8 +83,8 @@ jobs:
       - name: Run Ruff Linter and Formatter Check
         working-directory: sdk/python
         run: |
-          uv run ruff check .
-          uv run ruff format --check .
+          uv run ruff check . ../../tests
+          uv run ruff format --check . ../../tests
 
       - name: Run Mypy Type Checker
         working-directory: sdk/python
@@ -92,10 +92,10 @@ jobs:
 
       - name: Run Pytest
         working-directory: sdk/python
-        run: uv run pytest tests --cov-report=json:coverage.json
+        run: uv run pytest ../../tests/python --cov-report=json:coverage.json
 
       - name: Enforce Python Coverage Gates
-        run: python3 scripts/check_python_coverage.py sdk/python/coverage.json
+        run: python3 tests/scripts/check_python_coverage.py sdk/python/coverage.json
 
       - name: Run Showcase Demo Smoke Test
         run: make demo
