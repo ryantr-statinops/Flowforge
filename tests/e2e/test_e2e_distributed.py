@@ -17,7 +17,7 @@ from flowforge import FlowforgeConfig, workflow
 from flowforge.client import FlowforgeClient
 from flowforge.worker import FlowforgeWorker
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 ENGINE_BIN = REPO_ROOT / "bin" / "flowforge-engine"
 
 
