@@ -37,7 +37,7 @@ lint: ## Run linters on Go and Python code
 test: ## Run unit tests
 	@echo "==> Running unit tests..."
 	@if [ -d "engine" ]; then cd engine && go test -v ./...; fi
-	@if [ -d "tests/python" ]; then cd sdk/python && uv run pytest ../../tests/python; fi
+	@if [ -d "tests/python" ]; then cd sdk/python && uv run pytest -c pyproject.toml; fi
 
 test-race: ## Run Go tests with race detection
 	@echo "==> Running Go race detector..."
@@ -51,7 +51,7 @@ coverage: ## Enforce coverage gates (Go packages >= 85%; Python total >= 85% plu
 	@echo "==> Checking Go coverage gates..."
 	@bash tests/scripts/check_go_coverage.sh
 	@echo "==> Checking Python coverage gates..."
-	@cd sdk/python && uv run --extra quant pytest ../../tests/python -q --cov-report=json:coverage.json
+	@cd sdk/python && uv run --extra quant pytest -c pyproject.toml -q --cov-report=json:coverage.json
 	@python3 tests/scripts/check_python_coverage.py sdk/python/coverage.json
 
 test-e2e: build ## Build engine binary and run distributed Python-Go E2E tests

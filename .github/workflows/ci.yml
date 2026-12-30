@@ -92,7 +92,7 @@ jobs:
 
       - name: Run Pytest
         working-directory: sdk/python
-        run: uv run pytest ../../tests/python --cov-report=json:coverage.json
+        run: uv run pytest -c pyproject.toml --cov-report=json:coverage.json
 
       - name: Enforce Python Coverage Gates
         run: python3 tests/scripts/check_python_coverage.py sdk/python/coverage.json

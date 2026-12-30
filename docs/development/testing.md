@@ -60,7 +60,7 @@ make coverage
 # Go only:
 bash tests/scripts/check_go_coverage.sh
 # Python only (quant extra so columnar/database code is measured):
-cd sdk/python && uv run --extra quant pytest ../../tests/python --cov-report=json:coverage.json
+cd sdk/python && uv run --extra quant pytest -c pyproject.toml --cov-report=json:coverage.json
 python3 tests/scripts/check_python_coverage.py sdk/python/coverage.json
 ```
 
