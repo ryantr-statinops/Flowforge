@@ -5,7 +5,7 @@
 # a postgres service for this.
 set -euo pipefail
 
-cd "$(dirname "$0")/../engine"
+cd "$(dirname "$0")/../../engine"
 
 profile="$(mktemp)"
 output="$(mktemp)"

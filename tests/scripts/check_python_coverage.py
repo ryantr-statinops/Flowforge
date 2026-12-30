@@ -7,7 +7,7 @@ measured values so platform differences (for example, the distributed E2E
 tests being skipped when the engine binary is not built) do not flake CI.
 
 Usage:
-    python3 scripts/check_python_coverage.py [path/to/coverage.json]
+    python3 tests/scripts/check_python_coverage.py [path/to/coverage.json]
 """
 
 from __future__ import annotations
