@@ -11,7 +11,7 @@ import pytest
 
 from flowforge.exceptions import QualityGateError
 
-PIPELINE_PATH = Path(__file__).resolve().parents[3] / "examples" / "showcase_demo" / "pipeline.py"
+PIPELINE_PATH = Path(__file__).resolve().parents[2] / "examples" / "showcase_demo" / "pipeline.py"
 
 
 def _load_pipeline() -> ModuleType:

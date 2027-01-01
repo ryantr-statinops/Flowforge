@@ -36,7 +36,7 @@ go test -v -race ./internal/graph/...
 
 ### 2.2 Coverage Thresholds
 
-Enforced in CI by `scripts/check_go_coverage.sh` (also `make coverage`):
+Enforced in CI by `tests/scripts/check_go_coverage.sh` (also `make coverage`):
 
 | Package | Gate |
 |---|---|
@@ -49,7 +49,7 @@ The `storage` gate requires `FLOWFORGE_TEST_POSTGRES_DSN` pointing at a
 reachable PostgreSQL (CI provisions a `postgres:16-alpine` service); without
 it only the WAL half of the package is measured and the gate cannot pass.
 
-Python gates are enforced by `scripts/check_python_coverage.py` against a
+Python gates are enforced by `tests/scripts/check_python_coverage.py` against a
 `coverage.json` report: total $\ge 85\%$, plus per-module floors
 (`io/columnar.py` $\ge 90\%$, `io/database.py` $\ge 80\%$,
 `worker/sandbox.py` $\ge 90\%$, `worker/agent.py` $\ge 80\%$,
@@ -58,10 +58,10 @@ Python gates are enforced by `scripts/check_python_coverage.py` against a
 ```bash
 make coverage
 # Go only:
-bash scripts/check_go_coverage.sh
+bash tests/scripts/check_go_coverage.sh
 # Python only (quant extra so columnar/database code is measured):
-cd sdk/python && uv run --extra quant pytest tests --cov-report=json:coverage.json
-python3 scripts/check_python_coverage.py sdk/python/coverage.json
+cd sdk/python && uv run --extra quant pytest -c pyproject.toml --cov-report=json:coverage.json
+python3 tests/scripts/check_python_coverage.py sdk/python/coverage.json
 ```
 
 ---
@@ -103,13 +103,13 @@ The Python SDK includes unit tests for decorators, AST hashing, JSON serializati
 source .venv/bin/activate
 
 # Run all unit tests
-pytest sdk/python/tests/ -v
+pytest tests/python/ -v
 
 # Run with coverage report
-pytest sdk/python/tests/ -v --cov=flowforge --cov-report=term-missing
+pytest tests/python/ -v --cov=flowforge --cov-report=term-missing
 
 # Run a specific test module
-pytest sdk/python/tests/test_ast_hasher.py -v
+pytest tests/python/test_sdk_core.py -v
 ```
 
 ### 4.2 Key Python Test Suites
@@ -126,7 +126,7 @@ Integration tests verify distributed behavior, network degradation, and worker c
 ### 5.1 Chaos Drills
 
 Failure scenarios are scripted as distributed E2E tests in
-`sdk/python/tests/test_e2e_distributed.py` (real engine binary + real Python
+`tests/e2e/test_e2e_distributed.py` (real engine binary + real Python
 workers) plus deterministic scheduler-level tests in
 `engine/internal/scheduler/chaos_test.go`.
 
@@ -147,7 +147,7 @@ Run the drills:
 
 ```bash
 make build
-cd sdk/python && uv run pytest tests/test_e2e_distributed.py -v
+cd sdk/python && uv run pytest ../../tests/e2e/test_e2e_distributed.py -v
 cd engine && go test -race ./internal/scheduler/ -run 'TestManagerLeaseExpiry|TestManagerLateReport'
 ```
 
@@ -167,7 +167,7 @@ For comprehensive regression testing in an isolated network replicating producti
 docker compose up -d --build
 
 # 2. Trigger end-to-end integration test runner inside worker container
-docker compose exec worker pytest /app/sdk/python/tests/e2e/
+docker compose exec worker pytest /app/tests/e2e/
 
 # 3. Clean up test containers and ephemeral volumes
 docker compose down -v
@@ -191,5 +191,5 @@ ruff check sdk/python/ && ruff format --check sdk/python/
 mypy --strict sdk/python/flowforge/
 
 # 4. Run Python test suite
-pytest sdk/python/tests/
+pytest tests/python/
 ```

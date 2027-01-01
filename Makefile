@@ -32,12 +32,12 @@ proto: ## Generate Go and Python gRPC/Protobuf bindings
 lint: ## Run linters on Go and Python code
 	@echo "==> Running linters..."
 	@if which golangci-lint > /dev/null && [ -d "engine" ]; then cd engine && golangci-lint run --config=../.golangci.yml ./...; fi
-	@if [ -d "sdk/python" ]; then cd sdk/python && uv run ruff check . && uv run ruff format --check .; fi
+	@if [ -d "sdk/python" ]; then cd sdk/python && uv run ruff check . ../../tests && uv run ruff format --check . ../../tests; fi
 
 test: ## Run unit tests
 	@echo "==> Running unit tests..."
 	@if [ -d "engine" ]; then cd engine && go test -v ./...; fi
-	@if [ -d "sdk/python/tests" ]; then cd sdk/python && uv run pytest tests; fi
+	@if [ -d "tests/python" ]; then cd sdk/python && uv run pytest -c pyproject.toml; fi
 
 test-race: ## Run Go tests with race detection
 	@echo "==> Running Go race detector..."
@@ -49,14 +49,14 @@ test-bench: ## Run Go benchmarks
 
 coverage: ## Enforce coverage gates (Go packages >= 85%; Python total >= 85% plus module floors)
 	@echo "==> Checking Go coverage gates..."
-	@bash scripts/check_go_coverage.sh
+	@bash tests/scripts/check_go_coverage.sh
 	@echo "==> Checking Python coverage gates..."
-	@cd sdk/python && uv run --extra quant pytest tests -q --cov-report=json:coverage.json
-	@python3 scripts/check_python_coverage.py sdk/python/coverage.json
+	@cd sdk/python && uv run --extra quant pytest -c pyproject.toml -q --cov-report=json:coverage.json
+	@python3 tests/scripts/check_python_coverage.py sdk/python/coverage.json
 
 test-e2e: build ## Build engine binary and run distributed Python-Go E2E tests
 	@echo "==> Running distributed E2E integration tests..."
-	@cd sdk/python && uv run pytest tests/test_e2e_distributed.py -v
+	@cd sdk/python && uv run pytest ../../tests/e2e/test_e2e_distributed.py -v
 
 demo: ## Run the five-minute showcase demo
 	@echo "==> Running showcase demo..."

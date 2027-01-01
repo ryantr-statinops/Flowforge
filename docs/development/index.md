@@ -47,6 +47,6 @@ pytest sdk/python/
 | `go test -v -race ./...` | Run Go test suite with data race detector | Go Coordinator (`engine/`) |
 | `go test -bench=. -benchmem ./...` | Execute micro-benchmarks on graph traversal | Graph Engine |
 | `golangci-lint run --strict` | Run static analysis and strict lint checks | Go Core |
-| `pytest sdk/python/tests/` | Run Python SDK unit and runner tests | Python SDK (`sdk/`) |
+| `pytest tests/python/` | Run Python SDK unit and runner tests | Python SDK (`sdk/`) |
 | `ruff check . && ruff format --check .` | Verify Python formatting and style | Python SDK |
 | `mypy --strict sdk/python/` | Strict static type checking for Python | Python SDK |

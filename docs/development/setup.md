@@ -174,5 +174,5 @@ mypy --strict sdk/python/flowforge/
 go test -v -race ./...
 
 # 4. Execute Python tests
-pytest sdk/python/tests/
+pytest tests/python/
 ```

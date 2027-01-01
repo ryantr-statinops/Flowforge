@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Smoke-test the optional monitoring overlay: engine /metrics -> Prometheus -> Grafana.
 # Usage:
-#   FLOWFORGE_AUTH_TOKEN=smoke ./scripts/smoke_monitoring.sh
-#   KEEP_UP=1 ./scripts/smoke_monitoring.sh   # leave the stack running afterwards
+#   FLOWFORGE_AUTH_TOKEN=smoke ./tests/scripts/smoke_monitoring.sh
+#   KEEP_UP=1 ./tests/scripts/smoke_monitoring.sh   # leave the stack running afterwards
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 export FLOWFORGE_AUTH_TOKEN="${FLOWFORGE_AUTH_TOKEN:-smoke-token}"
 COMPOSE="docker compose -f docker-compose.yml -f docker-compose.monitoring.yml"
 

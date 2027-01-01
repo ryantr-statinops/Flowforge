@@ -56,13 +56,13 @@ docker compose -f docker-compose.yml -f docker-compose.monitoring.yml down
 
 ## Smoke Test
 
-`scripts/smoke_monitoring.sh` starts the stack, verifies `/metrics` is
+`tests/scripts/smoke_monitoring.sh` starts the stack, verifies `/metrics` is
 served, checks Prometheus scraped `flowforge_workers_connected`, confirms
 Grafana health, and tears the stack down (set `KEEP_UP=1` to leave it
 running):
 
 ```bash
-FLOWFORGE_AUTH_TOKEN=smoke ./scripts/smoke_monitoring.sh
+FLOWFORGE_AUTH_TOKEN=smoke ./tests/scripts/smoke_monitoring.sh
 ```
 
 ## Dashboard Panels
